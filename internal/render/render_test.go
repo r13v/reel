@@ -1,0 +1,275 @@
+package render
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/r13v/reel/internal/browser"
+	"github.com/r13v/reel/internal/ff"
+	"github.com/r13v/reel/internal/scene"
+	"github.com/r13v/reel/internal/tts"
+)
+
+func writeSolidJPEG(t *testing.T, path string, w, h int, c color.RGBA) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := jpeg.Encode(f, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeSolidPNG(t *testing.T, path string, w, h int, c color.RGBA) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTimelineAndTextOutputs(t *testing.T) {
+	inputs := []BeatInput{
+		{
+			Index: 0,
+			Beat: scene.Beat{
+				Card:     &scene.Card{Kind: "title", Title: "Demo"},
+				Chapter:  "Intro",
+				Duration: &scene.Duration{Duration: 2 * time.Second},
+			},
+		},
+		{
+			Index:         1,
+			Beat:          scene.Beat{Say: "First spoken beat.", Chapter: "Before"},
+			AudioDuration: 1800 * time.Millisecond,
+			Capture:       browser.BeatCapture{ActualDuration: 2000 * time.Millisecond},
+		},
+		{
+			Index:         2,
+			Beat:          scene.Beat{Say: "Second spoken beat."},
+			AudioDuration: 1500 * time.Millisecond,
+			Capture:       browser.BeatCapture{ActualDuration: 1400 * time.Millisecond},
+		},
+	}
+
+	tl, err := BuildTimeline(inputs)
+	if err != nil {
+		t.Fatalf("BuildTimeline failed: %v", err)
+	}
+	if tl.TotalDuration != 5500*time.Millisecond {
+		t.Fatalf("TotalDuration = %v, want 5.5s", tl.TotalDuration)
+	}
+	if tl.Beats[1].Start != 2*time.Second || tl.Beats[1].Drift != 200*time.Millisecond {
+		t.Fatalf("unexpected beat 1 timing: %+v", tl.Beats[1])
+	}
+	if tl.Beats[2].Start != 4*time.Second || tl.Beats[2].Drift != 0 {
+		t.Fatalf("unexpected beat 2 timing: %+v", tl.Beats[2])
+	}
+	if len(tl.Chapters) != 2 || tl.Chapters[0].End != 2*time.Second || tl.Chapters[1].End != 5500*time.Millisecond {
+		t.Fatalf("unexpected chapters: %+v", tl.Chapters)
+	}
+
+	dir := t.TempDir()
+	srtPath := filepath.Join(dir, "video.srt")
+	vttPath := filepath.Join(dir, "video.vtt")
+	trPath := filepath.Join(dir, "transcript.md")
+	if err := WriteSRT(tl, srtPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteVTT(tl, vttPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteTranscript(tl, "My Demo", trPath); err != nil {
+		t.Fatal(err)
+	}
+
+	srt, _ := os.ReadFile(srtPath)
+	if !strings.Contains(string(srt), "00:00:02,000 --> 00:00:03,800") || !strings.Contains(string(srt), "First spoken beat.") {
+		t.Fatalf("unexpected SRT:\n%s", srt)
+	}
+	vtt, _ := os.ReadFile(vttPath)
+	if !strings.HasPrefix(string(vtt), "WEBVTT\n\n") || !strings.Contains(string(vtt), "00:00:04.000 --> 00:00:05.500") {
+		t.Fatalf("unexpected VTT:\n%s", vtt)
+	}
+	tr, _ := os.ReadFile(trPath)
+	if !strings.Contains(string(tr), "## Before") || !strings.Contains(string(tr), "Second spoken beat.") {
+		t.Fatalf("unexpected transcript:\n%s", tr)
+	}
+}
+
+func TestFrameQuantizationAndMultilineSubtitles(t *testing.T) {
+	// 15 beats each with non-60fps-aligned duration (1005ms = 60.3 frames -> quantized to 61 frames).
+	inputs := make([]BeatInput, 15)
+	for i := range inputs {
+		inputs[i] = BeatInput{
+			Index: i,
+			Beat: scene.Beat{
+				Say: "Line one.\n\nLine two.",
+			},
+			AudioDuration: 1005 * time.Millisecond,
+			Capture:       browser.BeatCapture{ActualDuration: 1005 * time.Millisecond},
+		}
+	}
+	tl, err := BuildTimeline(inputs)
+	if err != nil {
+		t.Fatalf("BuildTimeline failed: %v", err)
+	}
+	if tl.TotalFrames != 15*61 {
+		t.Fatalf("TotalFrames = %d, want %d", tl.TotalFrames, 15*61)
+	}
+	// Exact cumulative frame check: beat end always equals next beat start and total matches TotalFrames/60.
+	var sumFrames int64
+	for i, b := range tl.Beats {
+		if b.Frames != 61 {
+			t.Fatalf("beat %d frames = %d, want 61", i, b.Frames)
+		}
+		sumFrames += b.Frames
+		if i+1 < len(tl.Beats) && b.End != tl.Beats[i+1].Start {
+			t.Fatalf("gap between beat %d end %v and beat %d start %v", i, b.End, i+1, tl.Beats[i+1].Start)
+		}
+	}
+	if tl.Beats[len(tl.Beats)-1].End != tl.TotalDuration || sumFrames != tl.TotalFrames {
+		t.Fatalf("cumulative end mismatch: last=%v total=%v frames=%d/%d",
+			tl.Beats[len(tl.Beats)-1].End, tl.TotalDuration, sumFrames, tl.TotalFrames)
+	}
+
+	dir := t.TempDir()
+	srtPath := filepath.Join(dir, "multi.srt")
+	vttPath := filepath.Join(dir, "multi.vtt")
+	if err := WriteSRT(tl, srtPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteVTT(tl, vttPath); err != nil {
+		t.Fatal(err)
+	}
+	srt, _ := os.ReadFile(srtPath)
+	vtt, _ := os.ReadFile(vttPath)
+	if !strings.Contains(string(srt), "Line one. Line two.") || strings.Contains(string(srt), "Line one.\n\nLine two.") {
+		t.Fatalf("SRT did not collapse blank lines:\n%s", srt)
+	}
+	if !strings.Contains(string(vtt), "Line one. Line two.") || strings.Contains(string(vtt), "Line one.\n\nLine two.") {
+		t.Fatalf("VTT did not collapse blank lines:\n%s", vtt)
+	}
+}
+
+func TestRenderPipelineWithZoomOverlayChaptersAndCache(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "render-cache")
+	outDir := filepath.Join(dir, "out")
+
+	slidePNG := filepath.Join(dir, "slide.png")
+	writeSolidPNG(t, slidePNG, 1920, 1080, color.RGBA{18, 32, 28, 255})
+
+	frame1 := filepath.Join(dir, "f1.jpg")
+	frame2 := filepath.Join(dir, "f2.jpg")
+	writeSolidJPEG(t, frame1, 1920, 1080, color.RGBA{240, 240, 234, 255})
+	writeSolidJPEG(t, frame2, 1920, 1080, color.RGBA{220, 234, 224, 255})
+
+	overlayPNG := filepath.Join(dir, "overlay.png")
+	writeSolidPNG(t, overlayPNG, 1920, 1080, color.RGBA{0, 200, 100, 40})
+
+	synth, err := tts.NewSynthesizer(scene.Voice{Provider: "say"}, tts.Env{}, tts.WithCacheDir(filepath.Join(dir, "tts-cache")))
+	if err != nil {
+		t.Fatalf("NewSynthesizer failed: %v", err)
+	}
+	spoken, err := synth.Synthesize(context.Background(), "Filter to open tasks.")
+	if err != nil {
+		t.Fatalf("say Synthesize failed: %v", err)
+	}
+
+	inputs := []BeatInput{
+		{
+			Index: 0,
+			Beat: scene.Beat{
+				Card:     &scene.Card{Kind: "title", Title: "Saved Views"},
+				Chapter:  "Intro",
+				Duration: &scene.Duration{Duration: 1 * time.Second},
+			},
+			SlidePath: slidePNG,
+		},
+		{
+			Index:         1,
+			Beat:          scene.Beat{Say: "Filter to open tasks.", Chapter: "Filter", Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#count"}, Scale: 1.6}}},
+			AudioPath:     spoken.CachePath,
+			AudioDuration: spoken.PCM.Duration(),
+			Capture: browser.BeatCapture{
+				Index:          1,
+				ActualDuration: spoken.PCM.Duration(),
+				Frames: []browser.Frame{
+					{Path: frame1, Timestamp: 0},
+					{Path: frame2, Timestamp: 0.4},
+				},
+				ZoomRect: &browser.Rect{X: 300, Y: 700, W: 220, H: 40},
+			},
+			CameraOverlayPath: overlayPNG,
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	res1, err := Render(ctx, inputs, Options{OutDir: outDir, CacheDir: cacheDir, Title: "Saved Views"})
+	if err != nil {
+		t.Fatalf("Render 1 failed: %v", err)
+	}
+	if res1.CachedBeats != 0 {
+		t.Fatalf("expected 0 cached beats on first run, got %d", res1.CachedBeats)
+	}
+
+	info, err := ff.Probe(res1.VideoPath)
+	if err != nil {
+		t.Fatalf("Probe rendered MP4 failed: %v", err)
+	}
+	if info.Video == nil || info.Video.Codec != "avc1" || info.Video.Width != 1920 || info.Video.Height != 1080 {
+		t.Fatalf("unexpected video track: %+v", info.Video)
+	}
+	if int64(info.Video.Frames) != res1.Timeline.TotalFrames {
+		t.Fatalf("rendered video frames = %d, want exact timeline TotalFrames = %d", info.Video.Frames, res1.Timeline.TotalFrames)
+	}
+	if !info.Video.IsSquarePixels() {
+		t.Fatalf("expected SAR 1:1, got %d:%d", info.Video.SARNum, info.Video.SARDen)
+	}
+	if !info.Video.IsBT709() {
+		t.Fatalf("expected BT.709 color, got %+v", info.Video)
+	}
+	if info.Audio == nil || info.Audio.Codec != "mp4a" {
+		t.Fatalf("expected AAC audio track, got %+v", info.Audio)
+	}
+	if len(info.Chapters) != 2 || info.Chapters[0].Title != "Intro" || info.Chapters[1].Title != "Filter" {
+		t.Fatalf("unexpected chapters: %+v", info.Chapters)
+	}
+
+	res2, err := Render(ctx, inputs, Options{OutDir: outDir, CacheDir: cacheDir, Title: "Saved Views"})
+	if err != nil {
+		t.Fatalf("Render 2 failed: %v", err)
+	}
+	if res2.CachedBeats != 2 {
+		t.Fatalf("expected 2 cached beats on second run, got %d", res2.CachedBeats)
+	}
+}

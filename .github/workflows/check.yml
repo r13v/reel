@@ -1,0 +1,33 @@
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: --yes
+
+      - name: Cache embedded ffmpeg
+        id: ff-cache
+        uses: actions/cache@v6
+        with:
+          path: internal/ff/bin/ffmpeg
+          key: ff-darwin-arm64-${{ hashFiles('scripts/build-ff.sh') }}
+
+      - name: Build embedded ffmpeg
+        if: steps.ff-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install nasm
+          BUILD_DIR=/tmp/reel-ffbuild ./scripts/build-ff.sh
+
+      - name: Verify
+        run: mise run verify

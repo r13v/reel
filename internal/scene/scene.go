@@ -1,0 +1,202 @@
+package scene
+
+import (
+	"fmt"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Duration parses Go duration strings such as "500ms" or "2.5s" from YAML.
+type Duration struct {
+	time.Duration
+}
+
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+		return fmt.Errorf("line %d: duration must be a string like \"500ms\" or \"2s\"", value.Line)
+	}
+	parsed, err := time.ParseDuration(value.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: invalid duration %q: %w", value.Line, value.Value, err)
+	}
+	d.Duration = parsed
+	return nil
+}
+
+// Scene is the top-level YAML specification for a reel walkthrough.
+type Scene struct {
+	Dir     string   `yaml:"-"`
+	Title   string   `yaml:"title,omitempty"`
+	URL     string   `yaml:"url,omitempty"`
+	Voice   Voice    `yaml:"voice,omitempty"`
+	Include []string `yaml:"include,omitempty"`
+	Hide    []string `yaml:"hide,omitempty"`
+	Setup   []Action `yaml:"setup,omitempty"`
+	Beats   []Beat   `yaml:"beats"`
+}
+
+// includeFile is the allowed YAML subset for files referenced by include.
+type includeFile struct {
+	Include []string `yaml:"include,omitempty"`
+	Hide    []string `yaml:"hide,omitempty"`
+	Setup   []Action `yaml:"setup,omitempty"`
+	Beats   []Beat   `yaml:"beats,omitempty"`
+}
+
+// Voice configures the TTS provider for the scene.
+type Voice struct {
+	Provider string `yaml:"provider"`
+	Voice    string `yaml:"voice,omitempty"`
+	Model    string `yaml:"model,omitempty"`
+	Style    string `yaml:"style,omitempty"`
+	BaseURL  string `yaml:"baseUrl,omitempty"`
+}
+
+// Beat pairs a narration line (or explicit duration) with actions, camera, or slides.
+type Beat struct {
+	Say      string    `yaml:"say,omitempty"`
+	Chapter  string    `yaml:"chapter,omitempty"`
+	Do       []Action  `yaml:"do,omitempty"`
+	Camera   *Camera   `yaml:"camera,omitempty"`
+	Callout  *Callout  `yaml:"callout,omitempty"`
+	Card     *Card     `yaml:"card,omitempty"`
+	Diff     *Diff     `yaml:"diff,omitempty"`
+	Duration *Duration `yaml:"duration,omitempty"`
+}
+
+// IsSlide reports whether the beat renders a standalone card or diff instead of browser capture.
+func (b Beat) IsSlide() bool {
+	return b.Card != nil || b.Diff != nil
+}
+
+// Action represents a single browser action. Exactly one field must be set.
+type Action struct {
+	Goto     string        `yaml:"goto,omitempty"`
+	Back     *bool         `yaml:"back,omitempty"`
+	Reload   *bool         `yaml:"reload,omitempty"`
+	Click    *Locator      `yaml:"click,omitempty"`
+	DblClick *Locator      `yaml:"dblclick,omitempty"`
+	Hover    *Locator      `yaml:"hover,omitempty"`
+	Move     *MoveAction   `yaml:"move,omitempty"`
+	Type     *TypeAction   `yaml:"type,omitempty"`
+	Key      string        `yaml:"key,omitempty"`
+	Select   *SelectAction `yaml:"select,omitempty"`
+	Drag     *DragAction   `yaml:"drag,omitempty"`
+	Scroll   *ScrollAction `yaml:"scroll,omitempty"`
+	Upload   *UploadAction `yaml:"upload,omitempty"`
+	Wait     *WaitAction   `yaml:"wait,omitempty"`
+	Pause    *Duration     `yaml:"pause,omitempty"`
+	Expect   *ExpectAction `yaml:"expect,omitempty"`
+	Skip     []Action      `yaml:"skip,omitempty"`
+	JS       string        `yaml:"js,omitempty"`
+}
+
+// Locator identifies exactly one visible element on the page.
+type Locator struct {
+	Role   string   `yaml:"role,omitempty"`
+	Name   string   `yaml:"name,omitempty"`
+	TestID string   `yaml:"testid,omitempty"`
+	Label  string   `yaml:"label,omitempty"`
+	Text   string   `yaml:"text,omitempty"`
+	CSS    string   `yaml:"css,omitempty"`
+	Within *Locator `yaml:"within,omitempty"`
+	Nth    *int     `yaml:"nth,omitempty"`
+}
+
+// HasAnchor reports whether any primary locator anchor is set.
+func (l Locator) HasAnchor() bool {
+	return l.Role != "" || l.TestID != "" || l.Label != "" || l.Text != "" || l.CSS != ""
+}
+
+// MoveAction moves the cursor either to a located element or to viewport coordinates.
+type MoveAction struct {
+	To *Locator `yaml:"to,omitempty"`
+	X  *float64 `yaml:"x,omitempty"`
+	Y  *float64 `yaml:"y,omitempty"`
+}
+
+// TypeAction clicks/focuses an element and types text into it.
+type TypeAction struct {
+	Into  Locator   `yaml:"into"`
+	Text  string    `yaml:"text"`
+	Clear bool      `yaml:"clear,omitempty"`
+	Delay *Duration `yaml:"delay,omitempty"`
+}
+
+// SelectAction selects an option in a <select> element by value or visible label.
+type SelectAction struct {
+	In    Locator `yaml:"in"`
+	Value string  `yaml:"value,omitempty"`
+	Label string  `yaml:"label,omitempty"`
+}
+
+// DragAction drags from one located element to another.
+type DragAction struct {
+	From Locator `yaml:"from"`
+	To   Locator `yaml:"to"`
+}
+
+// ScrollAction scrolls the page or a specific element.
+type ScrollAction struct {
+	Target *Locator `yaml:"target,omitempty"`
+	X      int      `yaml:"x,omitempty"`
+	Y      int      `yaml:"y,omitempty"`
+}
+
+// UploadAction attaches files to an <input type="file"> element.
+type UploadAction struct {
+	Into  Locator  `yaml:"into"`
+	Files []string `yaml:"files"`
+}
+
+// WaitAction waits for an element (inline Locator) or URL match.
+type WaitAction struct {
+	Locator `yaml:",inline"`
+	URL     string    `yaml:"url,omitempty"`
+	Hidden  bool      `yaml:"hidden,omitempty"`
+	Timeout *Duration `yaml:"timeout,omitempty"`
+}
+
+// ExpectAction asserts an element state or URL match.
+type ExpectAction struct {
+	Locator `yaml:",inline"`
+	URL     string  `yaml:"url,omitempty"`
+	Hidden  bool    `yaml:"hidden,omitempty"`
+	Value   *string `yaml:"value,omitempty"`
+}
+
+// Camera specifies render-time visual focus effects for a beat.
+type Camera struct {
+	Zoom      *Zoom    `yaml:"zoom,omitempty"`
+	Highlight *Locator `yaml:"highlight,omitempty"`
+	Dim       *Locator `yaml:"dim,omitempty"`
+}
+
+// Zoom crops and scales toward a located element during render.
+type Zoom struct {
+	Locator `yaml:",inline"`
+	Scale   float64 `yaml:"scale,omitempty"`
+}
+
+// Callout renders a text annotation overlay on a beat.
+type Callout struct {
+	Text     string   `yaml:"text"`
+	Target   *Locator `yaml:"target,omitempty"`
+	Position string   `yaml:"position,omitempty"`
+}
+
+// Card renders a full-frame title, section, or end slide.
+type Card struct {
+	Kind     string `yaml:"kind"`
+	Title    string `yaml:"title"`
+	Subtitle string `yaml:"subtitle,omitempty"`
+}
+
+// Diff renders a before/after code diff slide from git refs.
+type Diff struct {
+	Path  string `yaml:"path"`
+	Base  string `yaml:"base"`
+	Head  string `yaml:"head"`
+	Title string `yaml:"title,omitempty"`
+}

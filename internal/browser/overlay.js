@@ -1,0 +1,113 @@
+(() => {
+  if (window.__demoCursor) return;
+  window.__demoCursor = true;
+
+  const css = document.createElement('style');
+  css.textContent = `
+    [data-demo-hide] { display: none !important; }
+    #__cur {
+      position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none;
+      width: 28px; height: 28px; transform: translate(-100px,-100px);
+      will-change: transform; filter: drop-shadow(0 1px 2px rgba(0,0,0,.38));
+    }
+    #__ring {
+      position: fixed; left: 0; top: 0; z-index: 2147483646; pointer-events: none;
+      width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
+      background: rgba(23,23,23,.22); box-shadow: 0 0 0 2px rgba(255,255,255,.8);
+      opacity: 0; transform: scale(.3);
+    }
+    #__ring.go { animation: __ring .45s ease-out; }
+    @keyframes __ring {
+      0% { opacity: .95; transform: scale(.3); }
+      100% { opacity: 0; transform: scale(1.3); }
+    }
+    #__hud {
+      position: fixed; left: 50%; bottom: 44px; z-index: 2147483645; pointer-events: none;
+      transform: translate(-50%, 8px); opacity: 0;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 22px; border-radius: 12px;
+      background: rgba(17, 20, 24, 0.88); color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      font: 600 22px/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
+      letter-spacing: 0.02em;
+      transition: opacity .12s ease-out, transform .12s ease-out;
+    }
+    #__hud.show { opacity: 1; transform: translate(-50%, 0); }
+    html { scrollbar-width: none; }
+  `;
+
+  const cur = document.createElement('div');
+  cur.id = '__cur';
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 28 28');
+  svg.setAttribute('width', '28');
+  svg.setAttribute('height', '28');
+  const arrow = document.createElementNS(NS, 'path');
+  arrow.setAttribute('d', 'M5 3l0 19 5-4.6 3.3 7.4 3.2-1.4-3.3-7.3 6.8-.4z');
+  arrow.setAttribute('fill', '#111');
+  arrow.setAttribute('stroke', '#fff');
+  arrow.setAttribute('stroke-width', '1.6');
+  arrow.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(arrow);
+  cur.appendChild(svg);
+
+  const ring = document.createElement('div');
+  ring.id = '__ring';
+
+  const hud = document.createElement('div');
+  hud.id = '__hud';
+
+  const place = (x, y) => {
+    cur.style.transform = 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';
+    try { sessionStorage.setItem('__cur', x + ',' + y); } catch (e) {}
+  };
+
+  let hudTimer = null;
+  window.__demoShowKey = (label) => {
+    hud.textContent = label;
+    hud.classList.add('show');
+    if (hudTimer) clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => { hud.classList.remove('show'); }, 900);
+  };
+
+  window.__demoSetCursor = place;
+
+  const mount = () => {
+    if (!document.documentElement) return;
+    if (!css.isConnected) document.documentElement.appendChild(css);
+    if (!cur.isConnected) document.documentElement.appendChild(cur);
+    if (!ring.isConnected) document.documentElement.appendChild(ring);
+    if (!hud.isConnected) document.documentElement.appendChild(hud);
+  };
+
+  const applyHide = () => {
+    const sels = window.__demoHideSelectors || [];
+    for (const sel of sels) {
+      try {
+        document.querySelectorAll(sel).forEach((el) => el.setAttribute('data-demo-hide', ''));
+      } catch (e) {}
+    }
+  };
+  window.__demoApplyHide = applyHide;
+
+  mount();
+  applyHide();
+  try {
+    const p = (sessionStorage.getItem('__cur') || '').split(',');
+    if (p.length === 2 && !Number.isNaN(+p[0]) && !Number.isNaN(+p[1])) place(+p[0], +p[1]);
+  } catch (e) {}
+
+  window.addEventListener('mousemove', (e) => place(e.clientX, e.clientY), true);
+  window.addEventListener('mousedown', (e) => {
+    ring.style.left = e.clientX + 'px';
+    ring.style.top = e.clientY + 'px';
+    ring.classList.remove('go');
+    void ring.offsetWidth;
+    ring.classList.add('go');
+  }, true);
+
+  new MutationObserver(() => { mount(); applyHide(); }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => { mount(); applyHide(); });
+})();

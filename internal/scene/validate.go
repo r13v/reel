@@ -1,0 +1,452 @@
+package scene
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+var (
+	validProviders = []string{"gemini", "elevenlabs", "openai", "say"}
+	validCardKinds = []string{"title", "section", "end"}
+	validPositions = []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"}
+)
+
+// Validate checks every scene field before browser launch or TTS synthesis.
+func (s *Scene) Validate() error {
+	if len(s.Beats) == 0 {
+		return errors.New("beats must not be empty")
+	}
+
+	needsBrowser := len(s.Setup) > 0
+	needsVoice := false
+	for _, b := range s.Beats {
+		if !b.IsSlide() {
+			needsBrowser = true
+		}
+		if strings.TrimSpace(b.Say) != "" {
+			needsVoice = true
+		}
+	}
+
+	if s.URL != "" {
+		if err := validateBaseURL(s.URL, []string{"http", "https", "file"}); err != nil {
+			return fmt.Errorf("url: %w", err)
+		}
+	} else if needsBrowser {
+		return errors.New("url is required when scene has setup or browser beats")
+	}
+
+	if err := validateVoice(s.Voice, needsVoice); err != nil {
+		return fmt.Errorf("voice: %w", err)
+	}
+
+	for i, sel := range s.Hide {
+		if strings.TrimSpace(sel) == "" {
+			return fmt.Errorf("hide[%d]: selector must not be empty", i)
+		}
+	}
+
+	for i, a := range s.Setup {
+		if err := validateAction(a, false); err != nil {
+			return fmt.Errorf("setup[%d]: %w", i, err)
+		}
+	}
+
+	for i, b := range s.Beats {
+		if err := validateBeat(b); err != nil {
+			return fmt.Errorf("beats[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func validateBaseURL(raw string, schemes []string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(schemes, u.Scheme) {
+		return fmt.Errorf("unsupported scheme %q (expected %s)", u.Scheme, strings.Join(schemes, ", "))
+	}
+	if u.Scheme != "file" && u.Host == "" {
+		return fmt.Errorf("missing host in %q", raw)
+	}
+	if u.Scheme == "file" && u.Path == "" {
+		return fmt.Errorf("missing path in %q", raw)
+	}
+	return nil
+}
+
+func validateVoice(v Voice, required bool) error {
+	if v.Provider == "" {
+		if required {
+			return errors.New("provider is required when beats contain say")
+		}
+		if v.Voice != "" || v.Model != "" || v.Style != "" || v.BaseURL != "" {
+			return errors.New("provider is required when other voice fields are set")
+		}
+		return nil
+	}
+	if !slices.Contains(validProviders, v.Provider) {
+		return fmt.Errorf("unknown provider %q (valid: %s)", v.Provider, strings.Join(validProviders, ", "))
+	}
+	if v.BaseURL != "" {
+		if v.Provider != "openai" {
+			return fmt.Errorf("baseUrl is only supported for openai provider, not %q", v.Provider)
+		}
+		if err := validateBaseURL(v.BaseURL, []string{"http", "https"}); err != nil {
+			return fmt.Errorf("baseUrl: %w", err)
+		}
+	}
+	if required && v.Provider != "say" && strings.TrimSpace(v.Voice) == "" {
+		return fmt.Errorf("voice is required for provider %q", v.Provider)
+	}
+	return nil
+}
+
+func validateBeat(b Beat) error {
+	if b.Card != nil && b.Diff != nil {
+		return errors.New("beat cannot specify both card and diff")
+	}
+	if b.Duration != nil && b.Duration.Duration <= 0 {
+		return errors.New("duration must be positive")
+	}
+	if err := validateBeatSlide(b); err != nil {
+		return err
+	}
+	if strings.TrimSpace(b.Say) == "" && len(b.Do) == 0 && b.Duration == nil {
+		return errors.New("silent beat without actions must specify duration")
+	}
+	for i, a := range b.Do {
+		if err := validateAction(a, true); err != nil {
+			return fmt.Errorf("do[%d]: %w", i, err)
+		}
+	}
+	if b.Camera != nil {
+		if err := validateCamera(*b.Camera); err != nil {
+			return fmt.Errorf("camera: %w", err)
+		}
+	}
+	if b.Callout != nil {
+		if err := validateCallout(*b.Callout); err != nil {
+			return fmt.Errorf("callout: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateBeatSlide(b Beat) error {
+	if b.Card != nil {
+		if len(b.Do) > 0 || b.Camera != nil || b.Callout != nil {
+			return errors.New("card beat cannot have do, camera, or callout")
+		}
+		if !slices.Contains(validCardKinds, b.Card.Kind) {
+			return fmt.Errorf("card.kind %q must be one of: %s", b.Card.Kind, strings.Join(validCardKinds, ", "))
+		}
+		if strings.TrimSpace(b.Card.Title) == "" {
+			return errors.New("card.title must not be empty")
+		}
+	}
+	if b.Diff != nil {
+		if len(b.Do) > 0 || b.Camera != nil || b.Callout != nil {
+			return errors.New("diff beat cannot have do, camera, or callout")
+		}
+		if strings.TrimSpace(b.Diff.Path) == "" {
+			return errors.New("diff.path must not be empty")
+		}
+		if strings.TrimSpace(b.Diff.Base) == "" {
+			return errors.New("diff.base must not be empty")
+		}
+		if strings.TrimSpace(b.Diff.Head) == "" {
+			return errors.New("diff.head must not be empty")
+		}
+	}
+	return nil
+}
+
+func validateCamera(c Camera) error {
+	if c.Zoom == nil && c.Highlight == nil && c.Dim == nil {
+		return errors.New("camera must specify at least one of zoom, highlight, or dim")
+	}
+	if c.Zoom != nil {
+		if err := validateLocator(c.Zoom.Locator); err != nil {
+			return fmt.Errorf("zoom: %w", err)
+		}
+		if c.Zoom.Scale != 0 && c.Zoom.Scale <= 1.0 {
+			return fmt.Errorf("zoom.scale must be > 1.0 (got %v)", c.Zoom.Scale)
+		}
+	}
+	if c.Highlight != nil {
+		if err := validateLocator(*c.Highlight); err != nil {
+			return fmt.Errorf("highlight: %w", err)
+		}
+	}
+	if c.Dim != nil {
+		if err := validateLocator(*c.Dim); err != nil {
+			return fmt.Errorf("dim: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateCallout(c Callout) error {
+	if strings.TrimSpace(c.Text) == "" {
+		return errors.New("text must not be empty")
+	}
+	if c.Target != nil {
+		if err := validateLocator(*c.Target); err != nil {
+			return fmt.Errorf("target: %w", err)
+		}
+	}
+	if c.Position != "" && !slices.Contains(validPositions, c.Position) {
+		return fmt.Errorf("position %q must be one of: %s", c.Position, strings.Join(validPositions, ", "))
+	}
+	return nil
+}
+
+func actionOperations(a Action) []string {
+	type opCheck struct {
+		name string
+		set  bool
+	}
+	checks := []opCheck{
+		{"goto", a.Goto != ""},
+		{"back", a.Back != nil},
+		{"reload", a.Reload != nil},
+		{"click", a.Click != nil},
+		{"dblclick", a.DblClick != nil},
+		{"hover", a.Hover != nil},
+		{"move", a.Move != nil},
+		{"type", a.Type != nil},
+		{"key", a.Key != ""},
+		{"select", a.Select != nil},
+		{"drag", a.Drag != nil},
+		{"scroll", a.Scroll != nil},
+		{"upload", a.Upload != nil},
+		{"wait", a.Wait != nil},
+		{"pause", a.Pause != nil},
+		{"expect", a.Expect != nil},
+		{"skip", a.Skip != nil},
+		{"js", a.JS != ""},
+	}
+	var set []string
+	for _, c := range checks {
+		if c.set {
+			set = append(set, c.name)
+		}
+	}
+	return set
+}
+
+func validateAction(a Action, allowSkip bool) error {
+	set := actionOperations(a)
+	if len(set) == 0 {
+		return errors.New("action has no operation set")
+	}
+	if len(set) > 1 {
+		return fmt.Errorf("action must specify exactly one operation, got: %s", strings.Join(set, ", "))
+	}
+
+	switch set[0] {
+	case "goto", "back", "reload", "key", "pause", "js", "skip":
+		return validateControlAction(set[0], a, allowSkip)
+	case "click", "dblclick", "hover", "move", "type", "select", "drag", "scroll", "upload":
+		return validateInputAction(set[0], a)
+	case "wait":
+		return validateWaitAction(*a.Wait)
+	case "expect":
+		return validateExpectAction(*a.Expect)
+	default:
+		return fmt.Errorf("unsupported action %q", set[0])
+	}
+}
+
+func validateControlAction(op string, a Action, allowSkip bool) error {
+	switch op {
+	case "goto":
+		if strings.TrimSpace(a.Goto) == "" {
+			return errors.New("goto must not be empty")
+		}
+	case "back":
+		if !*a.Back {
+			return errors.New("back must be true")
+		}
+	case "reload":
+		if !*a.Reload {
+			return errors.New("reload must be true")
+		}
+	case "key":
+		if strings.TrimSpace(a.Key) == "" {
+			return errors.New("key must not be empty")
+		}
+	case "pause":
+		if a.Pause.Duration <= 0 {
+			return errors.New("pause must be positive")
+		}
+	case "js":
+		if strings.TrimSpace(a.JS) == "" {
+			return errors.New("js must not be empty")
+		}
+	case "skip":
+		if !allowSkip {
+			return errors.New("skip is not allowed here")
+		}
+		if len(a.Skip) == 0 {
+			return errors.New("skip must contain at least one action")
+		}
+		for i, sub := range a.Skip {
+			if err := validateAction(sub, false); err != nil {
+				return fmt.Errorf("skip[%d]: %w", i, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateInputAction(op string, a Action) error {
+	switch op {
+	case "click":
+		return prefixErr("click", validateLocator(*a.Click))
+	case "dblclick":
+		return prefixErr("dblclick", validateLocator(*a.DblClick))
+	case "hover":
+		return prefixErr("hover", validateLocator(*a.Hover))
+	case "move":
+		return validateMoveAction(*a.Move)
+	case "type":
+		return validateTypeAction(*a.Type)
+	case "select":
+		if err := validateLocator(a.Select.In); err != nil {
+			return fmt.Errorf("select.in: %w", err)
+		}
+		if (a.Select.Value == "") == (a.Select.Label == "") {
+			return errors.New("select: specify exactly one of value or label")
+		}
+	case "drag":
+		if err := validateLocator(a.Drag.From); err != nil {
+			return fmt.Errorf("drag.from: %w", err)
+		}
+		return prefixErr("drag.to", validateLocator(a.Drag.To))
+	case "scroll":
+		if a.Scroll.Target != nil {
+			return prefixErr("scroll.target", validateLocator(*a.Scroll.Target))
+		}
+		if a.Scroll.X == 0 && a.Scroll.Y == 0 {
+			return errors.New("scroll: specify target or non-zero x/y")
+		}
+	case "upload":
+		return validateUploadAction(*a.Upload)
+	}
+	return nil
+}
+
+func validateMoveAction(m MoveAction) error {
+	hasCoords := m.X != nil || m.Y != nil
+	if m.To != nil && hasCoords {
+		return errors.New("move: specify either to or x/y, not both")
+	}
+	if m.To != nil {
+		return prefixErr("move.to", validateLocator(*m.To))
+	}
+	if m.X == nil || m.Y == nil {
+		return errors.New("move: must specify to or both x and y")
+	}
+	return nil
+}
+
+func validateTypeAction(t TypeAction) error {
+	if err := validateLocator(t.Into); err != nil {
+		return fmt.Errorf("type.into: %w", err)
+	}
+	if t.Text == "" && !t.Clear {
+		return errors.New("type.text must not be empty unless clear is true")
+	}
+	if t.Delay != nil && t.Delay.Duration <= 0 {
+		return errors.New("type.delay must be positive")
+	}
+	return nil
+}
+
+func validateUploadAction(u UploadAction) error {
+	if err := validateLocator(u.Into); err != nil {
+		return fmt.Errorf("upload.into: %w", err)
+	}
+	if len(u.Files) == 0 {
+		return errors.New("upload.files must not be empty")
+	}
+	for i, f := range u.Files {
+		if strings.TrimSpace(f) == "" {
+			return fmt.Errorf("upload.files[%d] must not be empty", i)
+		}
+	}
+	return nil
+}
+
+func validateWaitAction(w WaitAction) error {
+	if !w.HasAnchor() && w.URL == "" {
+		return errors.New("wait: specify a locator or url")
+	}
+	if w.HasAnchor() {
+		if err := validateLocator(w.Locator); err != nil {
+			return fmt.Errorf("wait: %w", err)
+		}
+	} else if hasLocatorModifiers(w.Locator) || w.Hidden {
+		return errors.New("wait: name, nth, within, and hidden require a locator anchor")
+	}
+	if w.Timeout != nil && w.Timeout.Duration <= 0 {
+		return errors.New("wait.timeout must be positive")
+	}
+	return nil
+}
+
+func validateExpectAction(e ExpectAction) error {
+	if !e.HasAnchor() && e.URL == "" {
+		return errors.New("expect: specify a locator or url")
+	}
+	if e.HasAnchor() {
+		if err := validateLocator(e.Locator); err != nil {
+			return fmt.Errorf("expect: %w", err)
+		}
+	} else if hasLocatorModifiers(e.Locator) || e.Hidden {
+		return errors.New("expect: name, nth, within, and hidden require a locator anchor")
+	}
+	if e.Hidden && e.Value != nil {
+		return errors.New("expect: hidden and value cannot both be set")
+	}
+	if e.Value != nil && !e.HasAnchor() {
+		return errors.New("expect.value requires a locator")
+	}
+	return nil
+}
+
+func hasLocatorModifiers(l Locator) bool {
+	return l.Name != "" || l.Nth != nil || l.Within != nil
+}
+
+func validateLocator(l Locator) error {
+	if !l.HasAnchor() {
+		return errors.New("locator must specify at least one of role, testid, label, text, or css")
+	}
+	if l.Name != "" && l.Role == "" {
+		return errors.New("locator name requires role")
+	}
+	if l.Nth != nil && *l.Nth < 1 {
+		return fmt.Errorf("locator nth must be >= 1 (got %d)", *l.Nth)
+	}
+	if l.Within != nil {
+		if err := validateLocator(*l.Within); err != nil {
+			return fmt.Errorf("within: %w", err)
+		}
+	}
+	return nil
+}
+
+func prefixErr(prefix string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", prefix, err)
+}

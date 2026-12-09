@@ -1,0 +1,9 @@
+[files]
+extend-exclude = [
+  "go.mod", "go.sum", "*.lock", "mise.lock",
+  "out/*", "internal/ff/bin/*",
+]
+
+[default.extend-words]
+anull = "anull"
+trak = "trak"

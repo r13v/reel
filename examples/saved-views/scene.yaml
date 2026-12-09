@@ -1,0 +1,42 @@
+title: Saved Views Walkthrough
+url: file:app.html
+voice:
+  provider: say
+beats:
+  - card:
+      kind: title
+      title: Saved Views
+      subtitle: Filter open tasks and save reusable workspace views
+    chapter: Intro
+    duration: 2s
+  - say: Here is the task list before filtering.
+    chapter: Before
+    do:
+      - hover: {role: button, name: Open only}
+  - say: Filter to open tasks with one click.
+    chapter: Filter
+    do:
+      - click: {role: button, name: Open only}
+      - wait: {text: "3 tasks · Open only"}
+    camera:
+      zoom: {css: "#count", scale: 1.6}
+      highlight: {css: "#count"}
+  - say: Now save this filtered view so the team can reuse it.
+    chapter: Save view
+    do:
+      - click: {role: button, name: Save view}
+      - type: {into: {label: View name}, text: Open work}
+      - key: Tab
+      - key: Tab
+      - key: Enter
+      - expect: {text: Open work}
+    callout:
+      text: "Saved view badge appears in the toolbar"
+      target: {text: Open work}
+      position: bottom
+    duration: 4.5s
+  - card:
+      kind: end
+      title: Ready to review
+      subtitle: Saved views keep recurring filters one click away
+    duration: 2s

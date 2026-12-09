@@ -1,0 +1,413 @@
+package scene
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeTempFile(t *testing.T, dir, rel, content string) string {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadSpecExampleWithInclude(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, dir, "flows/login.yaml", `
+hide:
+  - ".dev-toolbar"
+setup:
+  - goto: /login
+  - type: {into: {label: Email}, text: "demo@example.com"}
+  - key: Enter
+`)
+	scenePath := writeTempFile(t, dir, "scene.yaml", `
+url: http://localhost:3000/tasks
+voice: {provider: gemini, voice: Kore, style: "calm, friendly"}
+include: [flows/login.yaml]
+hide:
+  - "#debug"
+setup:
+  - goto: /tasks
+beats:
+  - say: Here is the task list before the change.
+    chapter: Before
+  - say: Filter to open tasks with one click.
+    do:
+      - click: {role: button, name: Open only}
+      - wait: {text: 3 tasks}
+    camera: {zoom: {css: "#count"}}
+  - say: Then save the view.
+    chapter: Save view
+    do:
+      - click: {role: button, name: Save view}
+      - type: {into: {label: View name}, text: Open work}
+      - key: Enter
+      - expect: {text: Open work}
+`)
+
+	s, err := Load(scenePath)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if s.URL != "http://localhost:3000/tasks" {
+		t.Fatalf("unexpected url: %q", s.URL)
+	}
+	if len(s.Hide) != 2 || s.Hide[0] != ".dev-toolbar" || s.Hide[1] != "#debug" {
+		t.Fatalf("unexpected hide merge: %#v", s.Hide)
+	}
+	if len(s.Setup) != 4 || s.Setup[0].Goto != "/login" || s.Setup[3].Goto != "/tasks" {
+		t.Fatalf("unexpected setup merge: %#v", s.Setup)
+	}
+	if len(s.Beats) != 3 {
+		t.Fatalf("expected 3 beats, got %d", len(s.Beats))
+	}
+	if s.Beats[1].Camera == nil || s.Beats[1].Camera.Zoom == nil || s.Beats[1].Camera.Zoom.CSS != "#count" {
+		t.Fatalf("expected camera zoom on #count, got %#v", s.Beats[1].Camera)
+	}
+	if s.Beats[1].Do[1].Wait == nil || s.Beats[1].Do[1].Wait.Text != "3 tasks" {
+		t.Fatalf("expected wait text 3 tasks, got %#v", s.Beats[1].Do[1].Wait)
+	}
+	if s.Beats[2].Do[3].Expect == nil || s.Beats[2].Do[3].Expect.Text != "Open work" {
+		t.Fatalf("expected expect text Open work, got %#v", s.Beats[2].Do[3].Expect)
+	}
+}
+
+func TestLoadAllActionTypesAndSlides(t *testing.T) {
+	dir := t.TempDir()
+	scenePath := writeTempFile(t, dir, "full.yaml", `
+url: https://example.com/app
+voice: {provider: openai, voice: alloy, model: gpt-4o-mini-tts, baseUrl: http://127.0.0.1:8880/v1}
+beats:
+  - card: {kind: title, title: "Saved Views", subtitle: "Demo"}
+    duration: 2.5s
+    chapter: Intro
+  - diff: {path: "app.go", base: "HEAD~1", head: "HEAD", title: "Core change"}
+    say: "Look at the diff."
+  - say: "Exercise every action."
+    do:
+      - goto: /items
+      - back: true
+      - reload: true
+      - click: {within: {css: dialog}, role: button, name: Save, nth: 1}
+      - dblclick: {testid: row-1}
+      - hover: {text: Details}
+      - move: {x: 100, y: 200}
+      - move: {to: {css: "#target"}}
+      - type: {into: {label: Title}, text: "Hello", clear: true, delay: 50ms}
+      - key: Cmd+K
+      - select: {in: {label: Status}, value: open}
+      - drag: {from: {testid: a}, to: {testid: b}}
+      - scroll: {y: 400}
+      - upload: {into: {css: "input[type=file]"}, files: ["fixture.txt"]}
+      - wait: {url: "/items", timeout: 5s}
+      - pause: 300ms
+      - expect: {css: "#title", value: "Hello"}
+      - skip:
+          - pause: 1s
+          - wait: {css: ".spinner", hidden: true}
+      - js: "window.scrollTo(0, 0)"
+    camera:
+      zoom: {css: "#panel", scale: 1.8}
+      highlight: {testid: row-1}
+      dim: {css: "#panel"}
+    callout:
+      text: "Updated row"
+      target: {testid: row-1}
+      position: top-right
+  - card: {kind: end, title: "Done"}
+    duration: 2s
+`)
+
+	s, err := Load(scenePath)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if s.Beats[0].Duration.Duration != 2500*time.Millisecond {
+		t.Fatalf("expected 2.5s duration, got %v", s.Beats[0].Duration.Duration)
+	}
+	uploadPath := s.Beats[2].Do[13].Upload.Files[0]
+	if !filepath.IsAbs(uploadPath) || filepath.Base(uploadPath) != "fixture.txt" {
+		t.Fatalf("expected resolved upload path, got %q", uploadPath)
+	}
+}
+
+func TestRelativeFileURLResolution(t *testing.T) {
+	dir := t.TempDir()
+	scenePath := writeTempFile(t, dir, "scene.yaml", `
+url: file:app.html
+voice: {provider: say}
+beats:
+  - say: Hello
+`)
+	s, err := Load(scenePath)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if !strings.HasPrefix(s.URL, "file:///") || !strings.HasSuffix(s.URL, "/app.html") {
+		t.Fatalf("expected resolved file:/// URL, got %q", s.URL)
+	}
+}
+
+func TestIncludeCycleRejected(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, dir, "a.yaml", "include: [b.yaml]\n")
+	writeTempFile(t, dir, "b.yaml", "include: [a.yaml]\n")
+	scenePath := writeTempFile(t, dir, "main.yaml", `
+url: http://localhost:3000
+voice: {provider: say}
+include: [a.yaml]
+beats:
+  - say: hi
+`)
+	_, err := Load(scenePath)
+	if err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected include cycle error, got: %v", err)
+	}
+}
+
+func TestIncludeRejectsUnknownTopLevelFields(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, dir, "inc.yaml", "url: http://localhost:3000\n")
+	scenePath := writeTempFile(t, dir, "main.yaml", `
+url: http://localhost:3000
+voice: {provider: say}
+include: [inc.yaml]
+beats:
+  - say: hi
+`)
+	_, err := Load(scenePath)
+	if err == nil {
+		t.Fatal("expected error when include specifies url")
+	}
+}
+
+func TestValidationErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "unknown field",
+			yaml: `
+url: http://localhost:3000
+bogus: 123
+beats:
+  - card: {kind: title, title: Hi}
+    duration: 1s
+`,
+			wantErr: "bogus",
+		},
+		{
+			name: "invalid provider",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: polly}
+beats:
+  - say: hello
+`,
+			wantErr: "unknown provider",
+		},
+		{
+			name: "baseUrl on say",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say, baseUrl: http://localhost:9000}
+beats:
+  - say: hello
+`,
+			wantErr: "baseUrl",
+		},
+		{
+			name: "missing voice when say present",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - say: hello
+`,
+			wantErr: "provider is required",
+		},
+		{
+			name: "multiple operations in one action",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: "#a"}
+        key: Enter
+`,
+			wantErr: "exactly one operation",
+		},
+		{
+			name: "nth zero rejected",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: "tr", nth: 0}
+`,
+			wantErr: "nth must be >= 1",
+		},
+		{
+			name: "name without role",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: "button", name: Save}
+`,
+			wantErr: "name requires role",
+		},
+		{
+			name: "empty locator",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {}
+`,
+			wantErr: "at least one of",
+		},
+		{
+			name: "silent card missing duration",
+			yaml: `
+beats:
+  - card: {kind: title, title: Hello}
+`,
+			wantErr: "must specify duration",
+		},
+		{
+			name: "card with do",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - card: {kind: title, title: Hello}
+    duration: 2s
+    do:
+      - pause: 1s
+`,
+			wantErr: "card beat cannot have",
+		},
+		{
+			name: "invalid card kind",
+			yaml: `
+beats:
+  - card: {kind: banner, title: Hello}
+    duration: 2s
+`,
+			wantErr: "card.kind",
+		},
+		{
+			name: "nested skip rejected",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - skip:
+          - skip:
+              - pause: 1s
+`,
+			wantErr: "skip is not allowed",
+		},
+		{
+			name: "numeric duration rejected",
+			yaml: `
+beats:
+  - card: {kind: title, title: Hello}
+    duration: 2
+`,
+			wantErr: "duration must be a string",
+		},
+		{
+			name: "zoom scale <= 1",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    camera: {zoom: {css: "#a", scale: 1.0}}
+`,
+			wantErr: "zoom.scale",
+		},
+		{
+			name: "wait url with dangling hidden",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - wait: {url: "/done", hidden: true}
+`,
+			wantErr: "require a locator anchor",
+		},
+		{
+			name: "expect url with dangling nth",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - expect: {url: "/done", nth: 1}
+`,
+			wantErr: "require a locator anchor",
+		},
+		{
+			name: "expect hidden and value contradictory",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - expect: {css: "#in", hidden: true, value: "x"}
+`,
+			wantErr: "hidden and value cannot both be set",
+		},
+		{
+			name: "api voice provider missing voice field",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: gemini}
+beats:
+  - say: hi
+`,
+			wantErr: "voice is required",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := writeTempFile(t, dir, "scene.yaml", tc.yaml)
+			_, err := Load(p)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}

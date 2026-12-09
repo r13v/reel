@@ -1,0 +1,332 @@
+package browser
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
+)
+
+//go:embed overlay.js
+var overlayJS string
+
+// Options controls how Chrome is launched or attached.
+type Options struct {
+	Headless      bool
+	Attach        bool
+	ProfileDir    string
+	HideSelectors []string
+}
+
+// Session drives a single Chrome window/tab over CDP.
+type Session struct {
+	allocCancel   context.CancelFunc
+	ctx           context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
+	tabCancel     context.CancelFunc
+	unlock        func()
+	baseURL       string
+	hideSelectors []string
+	x             float64
+	y             float64
+	closed        bool
+}
+
+// Open verifies Chrome, launches (or attaches to) Chrome, sizes contents to 1920x1080,
+// and installs the cursor/ring/HUD overlay script.
+func Open(ctx context.Context, opts Options) (*Session, error) {
+	if _, err := CheckChrome(ctx); err != nil {
+		return nil, err
+	}
+
+	var (
+		allocCtx    context.Context
+		allocCancel context.CancelFunc
+		unlock      func()
+	)
+	// Decouple allocator lifecycle from caller ctx so SIGINT/cancellation still lets
+	// chromedp.Cancel send Browser.close and flush cookies cleanly to disk.
+	baseCtx := context.WithoutCancel(ctx)
+
+	if opts.Attach {
+		wsURL, err := ReadAttachURL()
+		if err != nil {
+			return nil, err
+		}
+		allocCtx, allocCancel = remote.NewAllocator(baseCtx, wsURL)
+	} else {
+		profileDir := opts.ProfileDir
+		if profileDir == "" {
+			var err error
+			profileDir, err = DefaultProfileDir()
+			if err != nil {
+				return nil, err
+			}
+		}
+		var err error
+		unlock, err = AcquireProfileLock(profileDir)
+		if err != nil {
+			return nil, err
+		}
+
+		execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
+			chromedp.ExecPath(ChromePath),
+			chromedp.UserDataDir(profileDir),
+			chromedp.WindowSize(ViewportWidth, ViewportHeight),
+			chromedp.Flag("hide-scrollbars", true),
+		)
+		if !opts.Headless {
+			execOpts = append(execOpts, chromedp.VisibleWindow)
+		}
+		allocCtx, allocCancel = chromedp.NewExecAllocator(baseCtx, execOpts...)
+	}
+
+	tabCtx, tabCancel := chromedp.NewContext(allocCtx)
+	s := &Session{
+		allocCancel:   allocCancel,
+		ctx:           tabCtx,
+		tabCancel:     tabCancel,
+		unlock:        unlock,
+		hideSelectors: append([]string(nil), opts.HideSelectors...),
+		x:             1200,
+		y:             650,
+	}
+
+	cleanupOnErr := func(err error) (*Session, error) {
+		_ = s.Close()
+		return nil, err
+	}
+
+	// Ensure the target is initialized before Browser.getWindowForTarget.
+	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err != nil {
+		return cleanupOnErr(fmt.Errorf("initialize browser target: %w", err))
+	}
+
+	targetID := chromedp.FromContext(tabCtx).Target.TargetID
+	win, err := chromedp.CallBrowser(tabCtx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
+		TargetID: targetID,
+	})
+	if err != nil {
+		return cleanupOnErr(fmt.Errorf("get Chrome window for target: %w", err))
+	}
+	if _, err := chromedp.CallBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
+		WindowID: win.WindowID,
+		Width:    ViewportWidth,
+		Height:   ViewportHeight,
+	}); err != nil {
+		return cleanupOnErr(fmt.Errorf("set Chrome contents size to %dx%d: %w", ViewportWidth, ViewportHeight, err))
+	}
+
+	if err := s.installOverlayScript(); err != nil {
+		return cleanupOnErr(err)
+	}
+
+	return s, nil
+}
+
+func (s *Session) installOverlayScript() error {
+	var script strings.Builder
+	if len(s.hideSelectors) > 0 {
+		raw, err := json.Marshal(s.hideSelectors)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&script, "window.__demoHideSelectors = %s;\n", raw)
+	} else {
+		script.WriteString("window.__demoHideSelectors = [];\n")
+	}
+	script.WriteString(overlayJS)
+
+	if _, err := chromedp.Call(s.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: script.String(),
+	}); err != nil {
+		return fmt.Errorf("install cursor/HUD overlay script: %w", err)
+	}
+	return nil
+}
+
+// SetBaseURL sets the base URL used to resolve relative goto paths.
+func (s *Session) SetBaseURL(raw string) {
+	s.baseURL = raw
+}
+
+// bindContext returns a child of the live chromedp tab context that cancels when ctx cancels,
+// without terminating the underlying browser session so Close can still flush cookies.
+func (s *Session) bindContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	callCtx, cancel := context.WithCancel(s.ctx)
+	stop := context.AfterFunc(ctx, cancel)
+	return callCtx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// Navigate loads rawURL (resolving relative paths against baseURL), verifies the injected
+// overlay script is active, applies hide selectors, and places the cursor.
+func (s *Session) Navigate(ctx context.Context, rawURL string) error {
+	target, err := s.resolveURL(rawURL)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	if err := chromedp.Do(callCtx, chromedp.Navigate(target)); err != nil {
+		return fmt.Errorf("navigate to %s: %w", target, err)
+	}
+	if err := s.waitDocumentComplete(ctx); err != nil {
+		return err
+	}
+	if err := s.verifyOverlay(); err != nil {
+		return err
+	}
+	// Place cursor at its current position so it is immediately visible on screen.
+	_, err = chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		Type: input.DispatchMouseEventTypeMouseMoved,
+		X:    s.x,
+		Y:    s.y,
+	})
+	return err
+}
+
+func (s *Session) resolveURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL %q: %w", raw, err)
+	}
+	if u.IsAbs() {
+		return raw, nil
+	}
+	if s.baseURL == "" {
+		return "", fmt.Errorf("relative URL %q requires scene url", raw)
+	}
+	base, err := url.Parse(s.baseURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid base URL %q: %w", s.baseURL, err)
+	}
+	return base.ResolveReference(u).String(), nil
+}
+
+func (s *Session) waitDocumentComplete(ctx context.Context) error {
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		state, err := chromedp.Run(callCtx, chromedp.Evaluate[string](`document.readyState`))
+		if err == nil && (state == "complete" || state == "interactive") {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				return fmt.Errorf("wait for page load: %w", err)
+			}
+			return fmt.Errorf("timed out waiting for page load (readyState=%q)", state)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Session) verifyOverlay() error {
+	ok, err := chromedp.Run(s.ctx, chromedp.Evaluate[bool](`(() => {
+		if (window.__demoApplyHide) window.__demoApplyHide();
+		return window.__demoCursor === true && !!document.getElementById('__cur');
+	})()`))
+	if err != nil {
+		return fmt.Errorf("verify injected cursor overlay: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("injected cursor overlay (window.__demoCursor) is not active after navigation")
+	}
+	return nil
+}
+
+// Close shuts Chrome (or the attached tab) down gracefully via chromedp.Cancel so cookies flush to disk.
+func (s *Session) Close() error {
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+
+	var closeErr error
+	if s.ctx != nil {
+		closeErr = chromedp.Cancel(s.ctx)
+	}
+	if s.tabCancel != nil {
+		s.tabCancel()
+	}
+	if s.allocCancel != nil {
+		s.allocCancel()
+	}
+	if s.unlock != nil {
+		s.unlock()
+	}
+	return closeErr
+}
+
+// OpenInteractive opens visible Chrome on profileDir for manual login/setup and waits
+// until the user closes Chrome or ctx is cancelled.
+func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
+	if _, err := CheckChrome(ctx); err != nil {
+		return err
+	}
+	if profileDir == "" {
+		var err error
+		profileDir, err = DefaultProfileDir()
+		if err != nil {
+			return err
+		}
+	}
+	unlock, err := AcquireProfileLock(profileDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath(ChromePath),
+		chromedp.UserDataDir(profileDir),
+		chromedp.WindowSize(ViewportWidth, ViewportHeight),
+		chromedp.VisibleWindow,
+	)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.WithoutCancel(ctx), execOpts...)
+	defer allocCancel()
+
+	tabCtx, tabCancel := chromedp.NewContext(allocCtx)
+	defer tabCancel()
+
+	targetURL := startURL
+	if targetURL == "" {
+		targetURL = "about:blank"
+	}
+	if err := chromedp.Do(tabCtx, chromedp.Navigate(targetURL)); err != nil {
+		_ = chromedp.Cancel(tabCtx)
+		return fmt.Errorf("open browser at %s: %w", targetURL, err)
+	}
+
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return chromedp.Cancel(tabCtx)
+		case <-tabCtx.Done():
+			return nil
+		case <-ticker.C:
+			if _, err := chromedp.CallBrowser(tabCtx, cdpbrowser.GetVersion, cdp.Empty{}); err != nil {
+				return nil
+			}
+		}
+	}
+}
