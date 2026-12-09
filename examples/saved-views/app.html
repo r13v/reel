@@ -1,23 +1,503 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fieldwork · Demo</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meridian — Release queue</title>
 <style>
-:root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#21382e;background:#f5f4ee;font-synthesis:none}*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{cursor:pointer}header{height:78px;border-bottom:1px solid #d9ded5;display:flex;align-items:center;justify-content:space-between;padding:0 48px;background:#fafaf6}.brand{font-size:23px;font-weight:700;letter-spacing:-1px}.brand span{font-weight:400;color:#627568;font-size:13px;letter-spacing:0;margin-left:18px}.avatar{background:#dce6d8;border:1px solid #b5c6b0;border-radius:50%;padding:11px;font-size:12px;font-weight:700}main{max-width:1160px;margin:58px auto}.eyebrow{text-transform:uppercase;letter-spacing:.15em;font-size:12px;font-weight:600;color:#607466}h1{font-size:48px;letter-spacing:-2px;font-weight:500;margin:13px 0}p{color:#637368;margin:12px 0 30px;font-size:17px}.toolbar{display:flex;gap:12px;align-items:center;padding:22px 0}button{border:1px solid #c7d0c4;background:#fafaf6;color:#294333;border-radius:8px;padding:12px 18px;font-weight:550}button[aria-pressed=true]{background:#294b37;color:white;border-color:#294b37}.spacer{flex:1}.primary{background:#294b37;color:white;border-color:#294b37}table{width:100%;border-collapse:collapse;background:#fdfdf9;border:1px solid #d9ded5}th{text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#657769;padding:17px 22px;background:#eeeee6}td{padding:22px;border-top:1px solid #e4e6dc;font-size:16px}td:first-child{width:54%;font-weight:500}.status{border-radius:6px;background:#e9efdf;padding:6px 10px;color:#3b5a27;font-size:12px}.done{background:#eeeae2;color:#7b7160}.person{font-size:14px;color:#5b7062}.foot{font-size:13px;color:#728174;display:flex;justify-content:space-between;margin-top:18px}#saved{color:#315a3d;background:#e7efdf;padding:12px 18px;border:1px solid #b9c9b0;border-radius:8px;font-size:14px}dialog{border:1px solid #d1d9cc;padding:32px;border-radius:14px;width:440px;color:#21382e;background:#fafaf6;box-shadow:0 25px 100px #122c2333}dialog::backdrop{background:#17291d44}h2{margin:0 0 24px;font-weight:500;font-size:28px}label{display:block;margin-bottom:9px;font-size:14px}input{width:100%;padding:13px;border:1px solid #bac8b6;border-radius:7px;background:white;margin-bottom:24px}.actions{display:flex;justify-content:flex-end;gap:10px}
-</style></head><body>
-<header><div class="brand">fieldwork<span>EXAMPLE APP / SYNTHETIC DATA</span></div><div class="avatar">JD</div></header>
-<main><div class="eyebrow">Your team’s workspace</div><h1>Good work starts here.</h1><p>Keep the next step clear, and the rest in view.</p>
-<div class="toolbar"><button aria-pressed="false" id="filter">Open only</button><span id="saved" hidden></span><span class="spacer"></span><button id="save">Save view</button></div>
-<table><thead><tr><th>Task</th><th>Status</th><th>Owner</th><th>Due</th></tr></thead><tbody>
-<tr><td>Prepare the launch checklist</td><td><span class="status">Open</span></td><td class="person">Jamie Diaz</td><td>Today</td></tr>
-<tr data-done><td>Review the project brief</td><td><span class="status done">Done</span></td><td class="person">Alex Kim</td><td>Yesterday</td></tr>
-<tr><td>Send the customer update</td><td><span class="status">Open</span></td><td class="person">Sam Chen</td><td>Tomorrow</td></tr>
-<tr data-done><td>Confirm the design direction</td><td><span class="status done">Done</span></td><td class="person">Jamie Diaz</td><td>Yesterday</td></tr>
-<tr><td>Write the release notes</td><td><span class="status">Open</span></td><td class="person">Alex Kim</td><td>Friday</td></tr>
-</tbody></table><div class="foot"><span id="count">5 tasks · All statuses</span><span>Fieldwork demonstration workspace</span></div></main>
-<dialog><form method="dialog"><h2>Save this view</h2><label for="name">View name</label><input id="name" name="name" autocomplete="off" required maxlength="40"><div class="actions"><button formnovalidate value="cancel">Cancel</button><button class="primary" value="save">Save</button></div></form></dialog>
-<script>
-const filter=document.querySelector('#filter');
-filter.addEventListener('click',()=>{const active=filter.getAttribute('aria-pressed')!=='true';filter.setAttribute('aria-pressed',String(active));document.querySelectorAll('[data-done]').forEach(row=>row.hidden=active);document.querySelector('#count').textContent=active?'3 tasks · Open only':'5 tasks · All statuses';});
-const dialog=document.querySelector('dialog');
-document.querySelector('#save').addEventListener('click',()=>dialog.showModal());
-dialog.addEventListener('close',()=>{if(dialog.returnValue==='save'){const saved=document.querySelector('#saved');saved.textContent=document.querySelector('#name').value;saved.hidden=false;}});
-</script></body></html>
+  :root {
+    --page: #f8fafc;
+    --surface: #ffffff;
+    --surface-muted: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --ink: #0f172a;
+    --muted: #475569;
+    --dim: #64748b;
+    --blue: #2563eb;
+    --blue-dark: #1d4ed8;
+    --blue-soft: #eff6ff;
+    --blue-border: #bfdbfe;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--page);
+    color: var(--ink);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .topbar {
+    height: 60px;
+    padding: 0 40px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-name {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-sep {
+    color: var(--border-strong);
+  }
+
+  .brand-sub {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--dim);
+  }
+
+  .workspace-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--page);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .workspace-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--blue);
+  }
+
+  main {
+    max-width: 1120px;
+    margin: 56px auto 0;
+    padding: 0 32px;
+  }
+
+  .kicker {
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 10px;
+  }
+
+  h1 {
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.12;
+  }
+
+  .subtitle {
+    margin-top: 10px;
+    font-size: 16px;
+    color: var(--muted);
+  }
+
+  .toolbar {
+    margin-top: 34px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 550;
+    padding: 9px 16px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  button:hover {
+    background: var(--surface-muted);
+  }
+
+  button:focus-visible {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+  }
+
+  button[aria-pressed="true"] {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+  }
+
+  button[aria-pressed="true"]:hover {
+    background: var(--blue-dark);
+    border-color: var(--blue-dark);
+  }
+
+  .btn-primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: var(--blue-dark);
+    border-color: var(--blue-dark);
+  }
+
+  .saved-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: 9px;
+    border: 1px solid var(--blue-border);
+    background: var(--blue-soft);
+    color: var(--blue-dark);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .saved-badge[hidden] {
+    display: none;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.08);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+
+  thead th {
+    text-align: left;
+    padding: 13px 22px;
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--dim);
+    background: var(--surface-muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  tbody td {
+    padding: 17px 22px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr[hidden] {
+    display: none;
+  }
+
+  .task-title {
+    font-weight: 550;
+    color: var(--ink);
+  }
+
+  .task-id {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--dim);
+    margin-right: 10px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .status-open {
+    background: var(--blue-soft);
+    color: var(--blue-dark);
+    border: 1px solid var(--blue-border);
+  }
+
+  .status-done {
+    background: var(--surface-muted);
+    color: var(--dim);
+    border: 1px solid var(--border);
+  }
+
+  .owner {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .target {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .table-footer {
+    margin-top: 14px;
+    padding: 0 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13.5px;
+    color: var(--dim);
+  }
+
+  #count {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-weight: 550;
+    color: var(--muted);
+  }
+
+  dialog {
+    margin: auto;
+    width: 420px;
+    padding: 26px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 24px 60px -18px rgba(15, 23, 42, 0.28);
+  }
+
+  dialog::backdrop {
+    background: rgba(15, 23, 42, 0.36);
+    backdrop-filter: blur(2px);
+  }
+
+  dialog h2 {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+  }
+
+  .dialog-hint {
+    font-size: 13.5px;
+    color: var(--dim);
+    margin-bottom: 18px;
+  }
+
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 7px;
+  }
+
+  input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--page);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 15px;
+  }
+
+  input[type="text"]:focus {
+    outline: none;
+    border-color: var(--blue);
+    background: var(--surface);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  }
+
+  .dialog-actions {
+    margin-top: 22px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">M</span>
+      <span class="brand-name">meridian</span>
+      <span class="brand-sep">/</span>
+      <span class="brand-sub">Engineering Triage</span>
+    </div>
+    <div class="workspace-chip">
+      <span class="workspace-dot" aria-hidden="true"></span>
+      <span>v2.4 release</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="kicker">Saved views</div>
+    <h1>Release queue</h1>
+    <p class="subtitle">Filter open work and save reusable views for the next ship.</p>
+
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <button id="filter" type="button" aria-pressed="false">Open only</button>
+        <span id="saved" class="saved-badge" hidden></span>
+      </div>
+      <button id="save" type="button">Save view</button>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Work item</th>
+            <th>Status</th>
+            <th>Owner</th>
+            <th>Target</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="task-id">MRD-412</span><span class="task-title">Add per-beat render cache validation</span></td>
+            <td><span class="status-pill status-open">Open</span></td>
+            <td class="owner">Elena Park</td>
+            <td class="target">Today</td>
+          </tr>
+          <tr data-done="true">
+            <td><span class="task-id">MRD-408</span><span class="task-title">Pin GoReleaser archive checksums</span></td>
+            <td><span class="status-pill status-done">Done</span></td>
+            <td class="owner">Marcus Chen</td>
+            <td class="target">Yesterday</td>
+          </tr>
+          <tr>
+            <td><span class="task-id">MRD-415</span><span class="task-title">Streamline silent API key setup prompt</span></td>
+            <td><span class="status-pill status-open">Open</span></td>
+            <td class="owner">Priya Nair</td>
+            <td class="target">Tomorrow</td>
+          </tr>
+          <tr data-done="true">
+            <td><span class="task-id">MRD-401</span><span class="task-title">Verify static musl binary linking in CI</span></td>
+            <td><span class="status-pill status-done">Done</span></td>
+            <td class="owner">Elena Park</td>
+            <td class="target">Yesterday</td>
+          </tr>
+          <tr>
+            <td><span class="task-id">MRD-419</span><span class="task-title">Export chapter markers to MP4 metadata</span></td>
+            <td><span class="status-pill status-open">Open</span></td>
+            <td class="owner">David Ortiz</td>
+            <td class="target">Friday</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-footer">
+      <span id="count">5 tasks · All statuses</span>
+      <span>Meridian workspace · synthetic demo data</span>
+    </div>
+  </main>
+
+  <dialog id="dlg">
+    <form method="dialog">
+      <h2>Save current view</h2>
+      <p class="dialog-hint">Pin this filter combination to the toolbar for one-click access.</p>
+      <label for="name">View name</label>
+      <input id="name" type="text" autocomplete="off" placeholder="e.g. Open work">
+      <div class="dialog-actions">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="submit" value="save" class="btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const filterBtn = document.getElementById('filter');
+    const saveBtn = document.getElementById('save');
+    const savedBadge = document.getElementById('saved');
+    const countEl = document.getElementById('count');
+    const dlg = document.getElementById('dlg');
+    const nameInput = document.getElementById('name');
+    const rows = Array.from(document.querySelectorAll('tbody tr'));
+
+    filterBtn.addEventListener('click', () => {
+      const openOnly = filterBtn.getAttribute('aria-pressed') !== 'true';
+      filterBtn.setAttribute('aria-pressed', String(openOnly));
+      let visible = 0;
+      for (const row of rows) {
+        const hide = openOnly && row.dataset.done === 'true';
+        row.hidden = hide;
+        if (!hide) visible++;
+      }
+      countEl.textContent = openOnly
+        ? `${visible} tasks · Open only`
+        : `${visible} tasks · All statuses`;
+    });
+
+    saveBtn.addEventListener('click', () => {
+      nameInput.value = '';
+      dlg.showModal();
+      nameInput.focus();
+    });
+
+    dlg.addEventListener('close', () => {
+      if (dlg.returnValue !== 'save') return;
+      const label = nameInput.value.trim();
+      if (!label) return;
+      savedBadge.textContent = label;
+      savedBadge.hidden = false;
+    });
+  </script>
+</body>
+</html>
