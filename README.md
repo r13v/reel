@@ -6,6 +6,8 @@
 
 Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Uses your installed Google Chrome (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
 
+**[Website & Live Demo](https://r13v.github.io/reel/)** · **[Agent Setup Guide](https://raw.githubusercontent.com/r13v/reel/main/references/setup.md)** · **[Releases](https://github.com/r13v/reel/releases/latest)**
+
 ## Start here: copy this to your agent
 
 Paste this prompt into Claude Code, Codex, Cursor, or any coding agent in your repository:

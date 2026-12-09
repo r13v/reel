@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>reel — Record PR walkthrough videos from one YAML file</title>
+  <meta name="description" content="Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Real Chrome, embedded ffmpeg, cursor, key HUD, camera zoom, chapters, subtitles, and automated review report.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="reel — Record PR walkthrough videos from one YAML file">
+  <meta property="og:description" content="Your coding agent writes one YAML scene. reel drives real Chrome at 1080p60, synthesizes voiceover, adds cursor, key HUD, zoom, chapters, subtitles, and an automated review report.">
+  <meta property="og:url" content="https://r13v.github.io/reel/">
+  <meta property="og:image" content="https://r13v.github.io/reel/poster.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="reel — Record PR walkthrough videos from one YAML file">
+  <meta name="twitter:description" content="Single-binary Go CLI for narrated 1080p60 PR walkthrough videos with real Chrome and embedded ffmpeg.">
+  <meta name="twitter:image" content="https://r13v.github.io/reel/poster.jpg">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span>reel</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#demo">Demo</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#voices">Voices</a>
+        <a href="#cli">CLI</a>
+        <a class="nav-gh" href="https://github.com/r13v/reel" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-head">
+          <div class="eyebrow">Single Go binary · macOS &amp; Linux · Embedded ffmpeg</div>
+          <h1>Record PR walkthrough videos from one YAML file.</h1>
+          <p class="subhead">
+            Your coding agent writes the scene. <strong>reel</strong> drives real Chrome at 1080p60,
+            synthesizes voiceover, adds a smooth cursor, click ring, key HUD, camera zoom,
+            chapters, subtitles, and an automated review report.
+          </p>
+        </div>
+
+        <div class="hero-actions">
+          <div class="panel panel-accent">
+            <div class="panel-top">
+              <span class="panel-label">Start here — paste to your coding agent</span>
+              <button class="copy-btn" type="button" data-copy-target="agent-prompt">Copy prompt</button>
+            </div>
+            <pre class="prompt-box" id="agent-prompt">Record a narrated walkthrough video of our current PR/changes using reel.
+Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and follow it step by step: install reel if missing, run `reel status` and `reel skill`, help me configure a voice provider safely without pasting API keys into chat, write the scene YAML, record, inspect out/review/, and deliver the video, subtitles, and transcript.</pre>
+            <p class="panel-note">
+              Works in Claude Code, Codex, Cursor, or any terminal agent. API keys are never pasted into chat.
+            </p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-top-stack">
+              <span class="panel-label">Or install directly</span>
+              <div class="tabs" role="tablist" aria-label="Install options">
+                <button class="tab-btn" type="button" role="tab" id="tab-brew" aria-controls="panel-brew" aria-selected="true">Homebrew</button>
+                <button class="tab-btn" type="button" role="tab" id="tab-curl" aria-controls="panel-curl" aria-selected="false" tabindex="-1">macOS / Linux</button>
+                <button class="tab-btn" type="button" role="tab" id="tab-setup" aria-controls="panel-setup" aria-selected="false" tabindex="-1">Check &amp; setup</button>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="panel-brew" role="tabpanel" aria-labelledby="tab-brew">
+              <div class="cmd-row">
+                <code id="cmd-brew">brew install --cask r13v/apps/reel</code>
+                <button class="copy-btn" type="button" data-copy-target="cmd-brew">Copy</button>
+              </div>
+              <p class="panel-note" style="margin-top: 10px;">
+                macOS Apple Silicon (<code>darwin/arm64</code>). Keep current with <code>reel update</code>.
+              </p>
+            </div>
+
+            <div class="tab-panel" id="panel-curl" role="tabpanel" aria-labelledby="tab-curl" hidden>
+              <div class="cmd-row">
+                <code id="cmd-curl">curl -fsSL https://github.com/r13v/reel/releases/latest/download/install.sh | sh</code>
+                <button class="copy-btn" type="button" data-copy-target="cmd-curl">Copy</button>
+              </div>
+              <p class="panel-note" style="margin-top: 10px;">
+                Verifies SHA-256 checksum and installs into <code>~/.local/bin</code> on macOS arm64 and Linux amd64/arm64.
+              </p>
+            </div>
+
+            <div class="tab-panel" id="panel-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+              <div class="cmd-row">
+                <code id="cmd-setup">reel status &amp;&amp; reel config set gemini</code>
+                <button class="copy-btn" type="button" data-copy-target="cmd-setup">Copy</button>
+              </div>
+              <p class="panel-note" style="margin-top: 10px;">
+                Verifies Chrome 144+ and embedded <code>ffmpeg</code>, then prompts silently for your API key and saves <code>~/.reel/config.yaml</code> with mode <code>0600</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-frame" id="demo">
+          <div class="demo-video-wrap">
+            <video controls preload="metadata" poster="poster.jpg" playsinline>
+              <source src="demo.mp4" type="video/mp4">
+              <track kind="subtitles" srclang="en" label="English" src="demo.vtt" default>
+            </video>
+          </div>
+          <div class="demo-meta">
+            <p class="demo-caption">
+              <strong>Recorded by reel itself</strong> with Gemini 3.8 Flash TTS (<code>Kore</code>) — 12.87s, 1.1 MB.
+            </p>
+            <div class="pills">
+              <span class="pill">1920x1080 @ 60fps</span>
+              <span class="pill">BT.709 · SAR 1:1</span>
+              <span class="pill">-16.0 LUFS</span>
+              <span class="pill">4 MP4 Chapters</span>
+              <span class="pill">SRT + VTT</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="how-it-works">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">How it works</p>
+          <h2>From diff to review-ready MP4 in one deterministic run</h2>
+          <p class="section-lead">
+            No timeline editors, no brittle sleep timers, no external media toolchain.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">01</span>
+            <h3>Paste one prompt</h3>
+            <p>Your agent checks <code>reel status</code>, reads the built-in schema via <code>reel skill</code>, and guides safe terminal setup.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">02</span>
+            <h3>Agent writes one YAML scene</h3>
+            <p>Short spoken beats paired with semantic locators (<code>role</code>+<code>name</code>, <code>testid</code>, <code>label</code>), camera zoom, callouts, and <code>git diff</code> cards.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">03</span>
+            <h3>reel records, renders &amp; reviews</h3>
+            <p>Synthesizes voiceover (cached), drives real Chrome at 1080p60, normalizes loudness to -16 LUFS, and outputs <code>out/review/</code>.</p>
+          </div>
+        </div>
+
+        <div class="split-grid">
+          <div class="code-card">
+            <div class="code-card-head">
+              <span>saved-views.yaml</span>
+              <span>Declarative scene</span>
+            </div>
+            <pre><code><span class="tok-k">title:</span> <span class="tok-s">Saved Views Demo</span>
+<span class="tok-k">url:</span> <span class="tok-s">http://localhost:3000/tasks</span>
+<span class="tok-k">voice:</span>
+  <span class="tok-k">provider:</span> <span class="tok-s">gemini</span>
+  <span class="tok-k">voice:</span> <span class="tok-s">Kore</span>
+  <span class="tok-k">model:</span> <span class="tok-s">gemini-3.8-flash-tts</span>
+<span class="tok-k">beats:</span>
+  - <span class="tok-k">card:</span> { <span class="tok-k">kind:</span> <span class="tok-s">title</span>, <span class="tok-k">title:</span> <span class="tok-s">Saved Views</span> }
+    <span class="tok-k">chapter:</span> <span class="tok-s">Intro</span>
+    <span class="tok-k">duration:</span> <span class="tok-n">1.8s</span>
+  - <span class="tok-k">chapter:</span> <span class="tok-s">Filter</span>
+    <span class="tok-k">say:</span> <span class="tok-s">Filter down to open tasks with a single click.</span>
+    <span class="tok-k">do:</span>
+      - <span class="tok-k">click:</span> { <span class="tok-k">role:</span> <span class="tok-s">button</span>, <span class="tok-k">name:</span> <span class="tok-s">Open only</span> }
+      - <span class="tok-k">wait:</span> { <span class="tok-k">text:</span> <span class="tok-s">"3 tasks · Open only"</span> }
+    <span class="tok-k">camera:</span>
+      <span class="tok-k">zoom:</span> { <span class="tok-k">css:</span> <span class="tok-s">"#count"</span>, <span class="tok-k">scale:</span> <span class="tok-n">1.6</span> }
+      <span class="tok-k">highlight:</span> { <span class="tok-k">css:</span> <span class="tok-s">"#count"</span> }
+  - <span class="tok-k">chapter:</span> <span class="tok-s">Save view</span>
+    <span class="tok-k">say:</span> <span class="tok-s">Now save this view so the team can jump straight back to it.</span>
+    <span class="tok-k">do:</span>
+      - <span class="tok-k">click:</span> { <span class="tok-k">role:</span> <span class="tok-s">button</span>, <span class="tok-k">name:</span> <span class="tok-s">Save view</span> }
+      - <span class="tok-k">type:</span> { <span class="tok-k">into:</span> { <span class="tok-k">label:</span> <span class="tok-s">View name</span> }, <span class="tok-k">text:</span> <span class="tok-s">Open work</span> }
+      - <span class="tok-k">key:</span> <span class="tok-s">Enter</span>
+      - <span class="tok-k">expect:</span> { <span class="tok-k">text:</span> <span class="tok-s">Open work</span> }
+    <span class="tok-k">callout:</span>
+      <span class="tok-k">text:</span> <span class="tok-s">Saved view badge appears in the toolbar</span>
+      <span class="tok-k">target:</span> { <span class="tok-k">text:</span> <span class="tok-s">Open work</span> }</code></pre>
+          </div>
+
+          <div class="code-card">
+            <div class="code-card-head">
+              <span>Terminal</span>
+              <span>reel status &amp; reel record</span>
+            </div>
+            <pre><code><span class="tok-c">$ reel status</span>
+reel:     v0.1.3 (darwin/arm64)
+chrome:   <span class="tok-ok">ok</span> (Google Chrome 158.0.8127.109)
+ffmpeg:   <span class="tok-ok">ok</span> (embedded, ffmpeg version 8.0)
+profile:  ~/.reel/chrome (ready)
+config:   ~/.reel/config.yaml (present, 0600)
+tts:
+  gemini:     <span class="tok-ok">ready</span> (key: ~/.reel/config.yaml, model: gemini-3.8-flash-tts)
+  openai:     not configured (run: reel config set openai)
+  elevenlabs: not configured (run: reel config set elevenlabs)
+  say:        <span class="tok-ok">ready</span> (macOS /usr/bin/say)
+  espeak:     not installed (install espeak-ng)
+
+<span class="tok-c">$ reel record saved-views.yaml</span>
+[tts] 3/3 beats ready (3 cached)
+[capture] recording 5 beats...
+[render] encoding video.mp4, subtitles, and transcript...
+[render] done (0/5 beat clips cached)
+[review] analyzing out/video.mp4...
+video:      out/video.mp4 (12.87s, 1920x1080, SAR 1:1, avc1+mp4a, bt709=true, 4 chapters)
+loudness:   I=-16.02 LUFS (target -16.0), TP=-4.21 dBTP, LRA=6.40 LU
+freezes&gt;4s: <span class="tok-ok">0</span>
+subtitles:  out/video.srt, out/video.vtt
+transcript: out/transcript.md
+review:     out/review/report.md (sheet: out/review/sheet.png)</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">Capabilities</p>
+          <h2>Built for agents to run reliably and review their own output</h2>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <h3>Single binary &amp; embedded ffmpeg</h3>
+            <p>Ships a stripped <code>ffmpeg 8.0</code> + static <code>libx264</code> inside the Go binary via <code>go:embed</code>. Zero Node, Python, Playwright, or <code>ffprobe</code> dependencies.</p>
+          </article>
+          <article class="cap-card">
+            <h3>Voice sets the pace</h3>
+            <p>Each beat is quantized to exact 60fps frames so narration, UI interactions, subtitles, and MP4 chapters stay frame-accurate with zero cumulative drift.</p>
+          </article>
+          <article class="cap-card">
+            <h3>Cursor, click ring, key HUD &amp; strict locators</h3>
+            <p>Real Chrome CDP input with visible cursor motion, click ripples, keystroke HUD, and strict single-match semantic locators that fail fast with candidates.</p>
+          </article>
+          <article class="cap-card">
+            <h3>Zoom, highlight, callouts &amp; git diff slides</h3>
+            <p>Render-time cosine camera <code>zoom</code>, focus <code>highlight</code>, backdrop <code>dim</code>, transparent callouts, title/section/end cards, and syntax-colored <code>git diff</code> slides.</p>
+          </article>
+          <article class="cap-card">
+            <h3>Safe credential storage</h3>
+            <p><code>reel config set</code> requires an interactive terminal, reads keys silently without echo, and writes <code>~/.reel/config.yaml</code> with mode <code>0600</code>.</p>
+          </article>
+          <article class="cap-card">
+            <h3>Automated out/review/ report</h3>
+            <p>Every run emits <code>report.md</code>, <code>report.json</code>, contact sheet <code>sheet.png</code>, per-beat frames, loudness (EBU R128), silence intervals, and <code>&gt;4s</code> freeze checks.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="voices">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">Voice providers</p>
+          <h2>Pick cloud narration or free offline voices</h2>
+          <p class="section-lead">
+            Synthesized clips and beat renders are cached by content hash so iterating on a scene only rebuilds changed beats.
+          </p>
+        </div>
+
+        <div class="voices-grid">
+          <article class="voice-card featured">
+            <div class="voice-top">
+              <h3>Gemini 3.8 Flash TTS</h3>
+              <span class="badge">Recommended</span>
+            </div>
+            <p>Natural multilingual voices (<code>Kore</code>, <code>Puck</code>, <code>Charon</code>, <code>Fenrir</code>, <code>Aoede</code>) with <code>style</code> control and free tier at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
+            <div class="voice-cmd">reel config set gemini</div>
+          </article>
+
+          <article class="voice-card">
+            <div class="voice-top">
+              <h3>OpenAI &amp; local Kokoro</h3>
+              <span class="badge badge-muted">Cloud or local</span>
+            </div>
+            <p>Works with OpenAI TTS (<code>gpt-4o-mini-tts</code>) or any local OpenAI-compatible speech server such as Kokoro via <code>base_url</code> without an API key.</p>
+            <div class="voice-cmd">reel config set openai</div>
+          </article>
+
+          <article class="voice-card">
+            <div class="voice-top">
+              <h3>ElevenLabs</h3>
+              <span class="badge badge-muted">Custom voices</span>
+            </div>
+            <p>Pair your account voice ID with a multilingual model such as <code>eleven_multilingual_v2</code> for branded product walkthroughs.</p>
+            <div class="voice-cmd">reel config set elevenlabs</div>
+          </article>
+
+          <article class="voice-card">
+            <div class="voice-top">
+              <h3>macOS say &amp; Linux espeak-ng</h3>
+              <span class="badge badge-muted">Offline · Free</span>
+            </div>
+            <p>Zero-cost offline synthesis for quick dry runs and CI checks using built-in <code>/usr/bin/say</code> on macOS or <code>espeak-ng</code> on Linux.</p>
+            <div class="voice-cmd">voice: { provider: say } # or espeak</div>
+          </article>
+        </div>
+
+        <p class="voices-footnote">
+          <code>reel</code> never hardcodes TTS model IDs. Set models in <code>voice.model</code>, via <code>reel config set &lt;provider&gt;</code>, or through environment variables.
+        </p>
+      </div>
+    </section>
+
+    <section class="band" id="cli">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">CLI reference</p>
+          <h2>Small, predictable command surface</h2>
+        </div>
+
+        <div class="cli-block">
+          <pre><code><span class="tok-ok">reel</span>                                    <span class="tok-c"># Show short help</span>
+<span class="tok-ok">reel --version</span>                          <span class="tok-c"># Print version</span>
+<span class="tok-ok">reel status</span>                             <span class="tok-c"># Check Chrome, embedded ffmpeg, profile, config, and TTS</span>
+<span class="tok-ok">reel config set</span> &lt;provider&gt;              <span class="tok-c"># Interactive terminal setup for ~/.reel/config.yaml (0600)</span>
+<span class="tok-ok">reel config unset</span> &lt;provider&gt;            <span class="tok-c"># Remove provider from ~/.reel/config.yaml</span>
+<span class="tok-ok">reel config path</span>                        <span class="tok-c"># Print active config path</span>
+<span class="tok-ok">reel update</span>                             <span class="tok-c"># Update reel via Homebrew Cask or install.sh</span>
+<span class="tok-ok">reel skill</span>                              <span class="tok-c"># Print full LLM-agent guide (SKILL.md)</span>
+<span class="tok-ok">reel browser</span> [url]                      <span class="tok-c"># Open ~/.reel/chrome visibly for manual login/setup</span>
+<span class="tok-ok">reel preview</span> [--attach] &lt;scene.yaml&gt;    <span class="tok-c"># Run scene visibly in Chrome (no TTS, no recording)</span>
+<span class="tok-ok">reel record</span> [--attach] [--out &lt;dir&gt;] &lt;scene.yaml&gt;
+                                        <span class="tok-c"># TTS -&gt; capture -&gt; render MP4 + subtitles + out/review/</span></code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand" style="font-size: 15px;">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span>reel</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/r13v/reel" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/r13v/reel/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://raw.githubusercontent.com/r13v/reel/main/references/setup.md" target="_blank" rel="noopener">Agent Setup Guide</a>
+        <span>GPL-3.0 (embedded ffmpeg + static libx264)</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -9,12 +9,12 @@ local checks = new Mapping<String, Step> {
   }
   // Secrets in files.
   ["betterleaks"] = (Builtins.betterleaks) {
-    exclude = List("out/**", "internal/ff/bin/**")
+    exclude = List("out/**", "internal/ff/bin/**", "site/*.mp4", "site/*.jpg", "site/*.png")
   }
   ["typos"] = Builtins.typos
   // A Cyrillic homoglyph inside a Latin word reads correctly but breaks search and parsers.
   ["mixed-script"] {
-    glob = List("**/*.go", "README.md", "skill/*.md", "references/*.md")
+    glob = List("**/*.go", "README.md", "skill/*.md", "references/*.md", "site/*.html", "site/*.css", "site/*.js")
     check = #"perl -CSD -ne 'if (/\p{Latin}\p{Cyrillic}|\p{Cyrillic}\p{Latin}/) { print "$ARGV:$.: $_"; $bad = 1 } close ARGV if eof; END { exit $bad }' {{files}}"#
   }
 }

@@ -2,6 +2,7 @@
 extend-exclude = [
   "go.mod", "go.sum", "*.lock", "mise.lock",
   "out/*", "internal/ff/bin/*",
+  "site/*.mp4", "site/*.jpg", "site/*.png",
 ]
 
 [default.extend-words]
