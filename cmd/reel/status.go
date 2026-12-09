@@ -43,7 +43,13 @@ func runStatus(ctx context.Context, args []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "profile:  %s (%s)\n", profileDir, browser.ProfileStatus(profileDir))
 	}
 
-	fmt.Fprintf(stdout, "config:   %s\n", checkConfigStatus())
+	configLine, userCfg := checkConfigStatus()
+	fmt.Fprintf(stdout, "config:   %s\n", configLine)
+	if userCfg != nil {
+		fmt.Fprintf(stdout, "theme:    %s\n", formatThemeSummary(userCfg.Theme))
+	} else {
+		fmt.Fprintf(stdout, "theme:    %s\n", formatThemeSummary(config.Config{}.Theme))
+	}
 
 	fmt.Fprintln(stdout, "tts:")
 	writeTTSStatus(stdout)
@@ -82,26 +88,26 @@ func checkFFmpegStatus(ctx context.Context) (string, error) {
 	return fmt.Sprintf("ok (embedded, %s, %s)", bin, verLine), nil
 }
 
-func checkConfigStatus() string {
+func checkConfigStatus() (string, *config.Config) {
 	cfgPath, err := config.DefaultPath()
 	if err != nil {
-		return fmt.Sprintf("error (%v)", err)
+		return fmt.Sprintf("error (%v)", err), nil
 	}
-	_, exists, loadErr := config.Load(cfgPath)
+	cfg, exists, loadErr := config.Load(cfgPath)
 	if !exists && loadErr == nil {
-		return fmt.Sprintf("%s (not created yet)", cfgPath)
+		return fmt.Sprintf("%s (not created yet)", cfgPath), cfg
 	}
 	if loadErr != nil {
-		return fmt.Sprintf("%s (error: %v)", cfgPath, loadErr)
+		return fmt.Sprintf("%s (error: %v)", cfgPath, loadErr), nil
 	}
 	mode, tooPermissive, err := config.CheckPermissions(cfgPath)
 	if err != nil {
-		return fmt.Sprintf("%s (error: %v)", cfgPath, err)
+		return fmt.Sprintf("%s (error: %v)", cfgPath, err), cfg
 	}
 	if tooPermissive {
-		return fmt.Sprintf("%s (present, WARNING: mode %04o — run chmod 600 %s)", cfgPath, mode, cfgPath)
+		return fmt.Sprintf("%s (present, WARNING: mode %04o — run chmod 600 %s)", cfgPath, mode, cfgPath), cfg
 	}
-	return fmt.Sprintf("%s (present, %04o)", cfgPath, mode)
+	return fmt.Sprintf("%s (present, %04o)", cfgPath, mode), cfg
 }
 
 func writeTTSStatus(stdout io.Writer) {

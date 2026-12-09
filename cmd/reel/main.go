@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/r13v/reel/internal/browser"
+	"github.com/r13v/reel/internal/config"
 	"github.com/r13v/reel/internal/render"
 	"github.com/r13v/reel/internal/review"
 	"github.com/r13v/reel/internal/scene"
@@ -31,6 +32,7 @@ Usage:
   reel status                             Check Chrome, embedded ffmpeg, profile, config, and TTS
   reel config set <provider>              Configure TTS credentials/defaults in ~/.reel/config.yaml
   reel config unset <provider>            Remove provider from ~/.reel/config.yaml
+  reel config theme [flags]               Customize default accent/background/text colors
   reel config path                        Print config file path
   reel update                             Update reel to the latest release
   reel skill                              Print the full agent guide (SKILL.md)
@@ -129,11 +131,16 @@ func runPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	resolvedTheme, err := resolveSceneTheme(sc)
+	if err != nil {
+		return err
+	}
 
 	sess, err := browser.Open(ctx, browser.Options{
 		Headless:      false,
 		Attach:        *attach,
 		HideSelectors: sc.Hide,
+		Theme:         resolvedTheme,
 	})
 	if err != nil {
 		return err
@@ -176,6 +183,10 @@ func runRecord(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	resolvedTheme, err := resolveSceneTheme(sc)
+	if err != nil {
+		return err
+	}
 
 	// Verify Chrome before calling any TTS API.
 	if _, err := browser.CheckChrome(ctx); err != nil {
@@ -193,7 +204,7 @@ func runRecord(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(workDir)
 
-	inputs, err := captureSceneInputs(ctx, sc, *attach, workDir, audioPaths, audioDurs, beatTargets)
+	inputs, err := captureSceneInputs(ctx, sc, resolvedTheme, *attach, workDir, audioPaths, audioDurs, beatTargets)
 	if err != nil {
 		return err
 	}
@@ -202,6 +213,7 @@ func runRecord(ctx context.Context, args []string) error {
 	renderRes, err := render.Render(ctx, inputs, render.Options{
 		OutDir: *outDir,
 		Title:  sc.Title,
+		Theme:  resolvedTheme,
 	})
 	if err != nil {
 		return err
@@ -276,9 +288,22 @@ func synthesizeScene(ctx context.Context, sc *scene.Scene) ([]string, []time.Dur
 	return audioPaths, audioDurs, beatTargets, nil
 }
 
+func resolveSceneTheme(sc *scene.Scene) (scene.Theme, error) {
+	cfgPath, err := config.DefaultPath()
+	if err != nil {
+		return scene.Theme{}, err
+	}
+	userCfg, _, err := config.Load(cfgPath)
+	if err != nil {
+		return scene.Theme{}, err
+	}
+	return scene.DefaultTheme().Merge(userCfg.Theme).Merge(sc.Theme), nil
+}
+
 func captureSceneInputs(
 	ctx context.Context,
 	sc *scene.Scene,
+	theme scene.Theme,
 	attach bool,
 	workDir string,
 	audioPaths []string,
@@ -288,13 +313,14 @@ func captureSceneInputs(
 		Headless:      !attach,
 		Attach:        attach,
 		HideSelectors: sc.Hide,
+		Theme:         theme,
 	})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = sess.Close() }()
 
-	slidePaths, err := renderSceneSlides(ctx, sess, sc, workDir)
+	slidePaths, err := renderSceneSlides(ctx, sess, sc, theme, workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +331,7 @@ func captureSceneInputs(
 		return nil, err
 	}
 
-	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, caps, workDir)
+	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, caps, theme, workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -331,19 +357,19 @@ func captureSceneInputs(
 	return inputs, nil
 }
 
-func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Scene, workDir string) ([]string, error) {
+func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Scene, theme scene.Theme, workDir string) ([]string, error) {
 	slidePaths := make([]string, len(sc.Beats))
 	for i, b := range sc.Beats {
 		switch {
 		case b.Card != nil:
 			p := filepath.Join(workDir, "slides", fmt.Sprintf("beat_%03d_card.png", i))
-			if err := sess.RenderCard(ctx, *b.Card, p); err != nil {
+			if err := sess.RenderCard(ctx, *b.Card, theme, p); err != nil {
 				return nil, fmt.Errorf("beat[%d] card: %w", i, err)
 			}
 			slidePaths[i] = p
 		case b.Diff != nil:
 			p := filepath.Join(workDir, "slides", fmt.Sprintf("beat_%03d_diff.png", i))
-			if err := sess.RenderDiff(ctx, sc.Dir, *b.Diff, p); err != nil {
+			if err := sess.RenderDiff(ctx, sc.Dir, *b.Diff, theme, p); err != nil {
 				return nil, fmt.Errorf("beat[%d] diff: %w", i, err)
 			}
 			slidePaths[i] = p
@@ -352,7 +378,7 @@ func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Sce
 	return slidePaths, nil
 }
 
-func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, caps []browser.BeatCapture, workDir string) ([]string, []string, error) {
+func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
 	camOverlayPaths := make([]string, len(sc.Beats))
 	calloutOverlayPaths := make([]string, len(sc.Beats))
 	for i, b := range sc.Beats {
@@ -361,7 +387,7 @@ func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.S
 		}
 		if b.Camera != nil && (caps[i].DimRect != nil || caps[i].HighlightRect != nil) {
 			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_camera.png", i))
-			if err := sess.RenderCameraOverlay(ctx, caps[i].DimRect, caps[i].HighlightRect, p); err != nil {
+			if err := sess.RenderCameraOverlay(ctx, caps[i].DimRect, caps[i].HighlightRect, theme, p); err != nil {
 				return nil, nil, fmt.Errorf("beat[%d] camera overlay: %w", i, err)
 			}
 			camOverlayPaths[i] = p
@@ -373,7 +399,7 @@ func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.S
 				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale)
 				targetRect = &transformed
 			}
-			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, targetRect, p); err != nil {
+			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, targetRect, theme, p); err != nil {
 				return nil, nil, fmt.Errorf("beat[%d] callout overlay: %w", i, err)
 			}
 			calloutOverlayPaths[i] = p

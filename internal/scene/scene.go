@@ -2,6 +2,7 @@ package scene
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -24,12 +25,58 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
+// Theme controls the visual palette for cards, diff slides, overlays, callouts, and key HUD.
+type Theme struct {
+	Accent     string `yaml:"accent,omitempty"`
+	Background string `yaml:"background,omitempty"`
+	Text       string `yaml:"text,omitempty"`
+}
+
+// DefaultTheme returns the default Obsidian + Electric Blue theme.
+func DefaultTheme() Theme {
+	return Theme{
+		Accent:     "#3b82f6",
+		Background: "#09090b",
+		Text:       "#f8fafc",
+	}
+}
+
+// IsZero reports whether all theme fields are unset.
+func (t Theme) IsZero() bool {
+	return t.Accent == "" && t.Background == "" && t.Text == ""
+}
+
+// Trimmed returns a copy of t with whitespace removed from every field.
+func (t Theme) Trimmed() Theme {
+	return Theme{
+		Accent:     strings.TrimSpace(t.Accent),
+		Background: strings.TrimSpace(t.Background),
+		Text:       strings.TrimSpace(t.Text),
+	}
+}
+
+// Merge returns t overlaid with any non-empty fields from override.
+func (t Theme) Merge(override Theme) Theme {
+	out := t
+	if override.Accent != "" {
+		out.Accent = override.Accent
+	}
+	if override.Background != "" {
+		out.Background = override.Background
+	}
+	if override.Text != "" {
+		out.Text = override.Text
+	}
+	return out
+}
+
 // Scene is the top-level YAML specification for a reel walkthrough.
 type Scene struct {
 	Dir     string   `yaml:"-"`
 	Title   string   `yaml:"title,omitempty"`
 	URL     string   `yaml:"url,omitempty"`
 	Voice   Voice    `yaml:"voice,omitempty"`
+	Theme   Theme    `yaml:"theme,omitempty"`
 	Include []string `yaml:"include,omitempty"`
 	Hide    []string `yaml:"hide,omitempty"`
 	Setup   []Action `yaml:"setup,omitempty"`
@@ -38,6 +85,7 @@ type Scene struct {
 
 // includeFile is the allowed YAML subset for files referenced by include.
 type includeFile struct {
+	Theme   Theme    `yaml:"theme,omitempty"`
 	Include []string `yaml:"include,omitempty"`
 	Hide    []string `yaml:"hide,omitempty"`
 	Setup   []Action `yaml:"setup,omitempty"`

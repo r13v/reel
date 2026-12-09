@@ -12,11 +12,13 @@ import (
 	"golang.org/x/term"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/scene"
 )
 
 const configUsage = `usage:
   reel config set <gemini|openai|elevenlabs> [--model <id>] [--base-url <url>]
   reel config unset <gemini|openai|elevenlabs>
+  reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]
   reel config path`
 
 type configIO struct {
@@ -62,9 +64,117 @@ func runConfig(args []string, cio configIO) error {
 		return runConfigSet(args[1:], cio)
 	case "unset":
 		return runConfigUnset(args[1:], cio)
+	case "theme":
+		return runConfigTheme(args[1:], cio)
 	default:
 		return fmt.Errorf("unknown config subcommand %q\n%s", args[0], configUsage)
 	}
+}
+
+type themeFlags struct {
+	accent, bg, text string
+	setAccent        bool
+	setBG            bool
+	setText          bool
+	reset            bool
+	setReset         bool
+}
+
+func parseConfigThemeFlags(args []string) (themeFlags, error) {
+	fs := flag.NewFlagSet("config theme", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	accentFlag := fs.String("accent", "", "accent color (#RRGGBB)")
+	bgFlag := fs.String("background", "", "background color (#RRGGBB)")
+	textFlag := fs.String("text", "", "text color (#RRGGBB)")
+	resetFlag := fs.Bool("reset", false, "reset theme to defaults")
+
+	if err := fs.Parse(args); err != nil {
+		return themeFlags{}, err
+	}
+	if fs.NArg() != 0 {
+		return themeFlags{}, errors.New("usage: reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]")
+	}
+
+	tf := themeFlags{
+		accent: strings.TrimSpace(*accentFlag),
+		bg:     strings.TrimSpace(*bgFlag),
+		text:   strings.TrimSpace(*textFlag),
+		reset:  *resetFlag,
+	}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "accent":
+			tf.setAccent = true
+		case "background":
+			tf.setBG = true
+		case "text":
+			tf.setText = true
+		case "reset":
+			tf.setReset = true
+		}
+	})
+	if tf.setReset && (tf.setAccent || tf.setBG || tf.setText) {
+		return themeFlags{}, errors.New("--reset cannot be combined with --accent, --background, or --text")
+	}
+	return tf, nil
+}
+
+func runConfigTheme(args []string, cio configIO) error {
+	tf, err := parseConfigThemeFlags(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			_, err = fmt.Fprintln(cio.stdout, configUsage)
+			return err
+		}
+		return err
+	}
+
+	cfgPath, err := config.DefaultPath()
+	if err != nil {
+		return err
+	}
+	cfg, _, err := config.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+
+	if !tf.setReset && !tf.setAccent && !tf.setBG && !tf.setText {
+		_, err = fmt.Fprintf(cio.stdout, "theme: %s\nusage: reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]\n", formatThemeSummary(cfg.Theme))
+		return err
+	}
+	if tf.setReset && tf.reset {
+		cfg.Theme = scene.Theme{}
+		if err := config.Save(cfgPath, cfg); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(cio.stdout, "reset theme to default in %s\n", cfgPath)
+		return err
+	}
+
+	if tf.setAccent {
+		cfg.Theme.Accent = tf.accent
+	}
+	if tf.setBG {
+		cfg.Theme.Background = tf.bg
+	}
+	if tf.setText {
+		cfg.Theme.Text = tf.text
+	}
+	if err := config.Save(cfgPath, cfg); err != nil {
+		return err
+	}
+	resolved := scene.DefaultTheme().Merge(cfg.Theme)
+	_, err = fmt.Fprintf(cio.stdout, "updated theme in %s (accent=%s, background=%s, text=%s)\n", cfgPath, resolved.Accent, resolved.Background, resolved.Text)
+	return err
+}
+
+func formatThemeSummary(custom scene.Theme) string {
+	resolved := scene.DefaultTheme().Merge(custom.Trimmed())
+	kind := "default"
+	if !custom.Trimmed().IsZero() {
+		kind = "custom"
+	}
+	return fmt.Sprintf("%s (accent=%s, background=%s, text=%s)", kind, resolved.Accent, resolved.Background, resolved.Text)
 }
 
 func runConfigUnset(args []string, cio configIO) error {

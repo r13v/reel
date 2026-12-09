@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/r13v/reel/internal/scene"
 )
 
 func TestDefaultPathOverride(t *testing.T) {
@@ -167,4 +169,23 @@ func TestLoadCommentOnlyAndTrimmedWhitespace(t *testing.T) {
 			t.Fatalf("expected whitespace-only base_url trimmed to empty, got %+v", cfg.Providers["openai"])
 		}
 	})
+}
+
+func TestSaveLoadThemeAndValidation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	want := scene.Theme{Accent: "#ec4899", Background: "#0b0f19", Text: "#f1f5f9"}
+	if err := Save(p, &Config{Theme: want}); err != nil {
+		t.Fatalf("Save theme failed: %v", err)
+	}
+	got, exists, err := Load(p)
+	if err != nil || !exists {
+		t.Fatalf("Load theme failed: exists=%v err=%v", exists, err)
+	}
+	if got.Theme != want {
+		t.Fatalf("theme mismatch: got %+v want %+v", got.Theme, want)
+	}
+
+	if err := Save(p, &Config{Theme: scene.Theme{Accent: "blue"}}); err == nil || !strings.Contains(err.Error(), "theme.accent") {
+		t.Fatalf("expected invalid hex error on Save, got %v", err)
+	}
 }

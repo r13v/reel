@@ -211,6 +211,7 @@ func TestStatusOutputNoSecretLeak(t *testing.T) {
 		"ffmpeg:   ok (embedded,",
 		"profile:",
 		"WARNING: mode 0644",
+		"theme:    default (accent=#3b82f6, background=#09090b, text=#f8fafc)",
 		"gemini:     ready (key: " + cfgPath + ", model: gemini-3.8-flash-tts)",
 		"openai:     ready (base_url: http://127.0.0.1:8880/v1, model: kokoro)",
 		"elevenlabs: ready (key: " + cfgPath + ", model: not set",
@@ -249,5 +250,59 @@ func TestStatusOutputNoSecretLeak(t *testing.T) {
 	if !strings.Contains(corruptOut.String(), "config:   "+cfgPath+" (error:") ||
 		!strings.Contains(corruptOut.String(), "error loading env/config:") {
 		t.Fatalf("expected corrupt config error reported, got:\n%s", corruptOut.String())
+	}
+}
+
+func TestConfigThemeCommand(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("REEL_CONFIG_PATH", cfgPath)
+
+	var out bytes.Buffer
+	if err := run([]string{"config", "theme"}, &out); err != nil {
+		t.Fatalf("config theme (no flags) failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "default (accent=#3b82f6, background=#09090b, text=#f8fafc)") {
+		t.Fatalf("unexpected default theme output: %q", out.String())
+	}
+
+	out.Reset()
+	if err := run([]string{"config", "theme", "--help"}, &out); err != nil {
+		t.Fatalf("config theme --help failed: %v", err)
+	}
+
+	if err := run([]string{"config", "theme", "--accent", "#123"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "theme.accent") {
+		t.Fatalf("expected invalid hex error, got %v", err)
+	}
+
+	if err := run([]string{"config", "theme", "--reset", "--accent", "#112233"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected reset conflict error, got %v", err)
+	}
+
+	out.Reset()
+	if err := run([]string{"config", "theme", "--accent", "#a855f7", "--background", "#0a0a0f"}, &out); err != nil {
+		t.Fatalf("config theme update failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "accent=#a855f7, background=#0a0a0f, text=#f8fafc") {
+		t.Fatalf("unexpected theme update output: %q", out.String())
+	}
+
+	cfg, _, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Theme.Accent != "#a855f7" || cfg.Theme.Background != "#0a0a0f" || cfg.Theme.Text != "" {
+		t.Fatalf("unexpected saved theme: %+v", cfg.Theme)
+	}
+
+	out.Reset()
+	if err := run([]string{"config", "theme", "--reset"}, &out); err != nil {
+		t.Fatalf("config theme --reset failed: %v", err)
+	}
+	cfg, _, err = config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Theme.IsZero() {
+		t.Fatalf("expected zero theme after reset, got %+v", cfg.Theme)
 	}
 }

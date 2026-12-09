@@ -45,11 +45,13 @@ func Load(path string) (*Scene, error) {
 		resolveActionPaths(s.Beats[i].Do, s.Dir)
 	}
 
+	s.Theme = s.Theme.Trimmed()
 	if len(s.Include) > 0 {
-		incHide, incSetup, incBeats, err := loadIncludes(s.Include, s.Dir, []string{absPath})
+		incTheme, incHide, incSetup, incBeats, err := loadIncludes(s.Include, s.Dir, []string{absPath})
 		if err != nil {
 			return nil, err
 		}
+		s.Theme = incTheme.Merge(s.Theme)
 		s.Hide = append(incHide, s.Hide...)
 		s.Setup = append(incSetup, s.Setup...)
 		s.Beats = append(incBeats, s.Beats...)
@@ -61,14 +63,15 @@ func Load(path string) (*Scene, error) {
 	return &s, nil
 }
 
-func loadIncludes(paths []string, baseDir string, stack []string) ([]string, []Action, []Beat, error) {
+func loadIncludes(paths []string, baseDir string, stack []string) (Theme, []string, []Action, []Beat, error) {
+	var allTheme Theme
 	var allHide []string
 	var allSetup []Action
 	var allBeats []Beat
 
 	for _, rel := range paths {
 		if rel == "" {
-			return nil, nil, nil, errors.New("include path must not be empty")
+			return Theme{}, nil, nil, nil, errors.New("include path must not be empty")
 		}
 		full := rel
 		if !filepath.IsAbs(full) {
@@ -76,20 +79,21 @@ func loadIncludes(paths []string, baseDir string, stack []string) ([]string, []A
 		}
 		abs, err := filepath.Abs(full)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("resolve include %q: %w", rel, err)
+			return Theme{}, nil, nil, nil, fmt.Errorf("resolve include %q: %w", rel, err)
 		}
 		if slices.Contains(stack, abs) {
-			return nil, nil, nil, fmt.Errorf("include cycle detected: %s", abs)
+			return Theme{}, nil, nil, nil, fmt.Errorf("include cycle detected: %s", abs)
 		}
 
 		raw, err := os.ReadFile(abs)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("read include %q: %w", rel, err)
+			return Theme{}, nil, nil, nil, fmt.Errorf("read include %q: %w", rel, err)
 		}
 		var inc includeFile
 		if err := decodeStrict(raw, &inc); err != nil {
-			return nil, nil, nil, fmt.Errorf("parse include %s: %w", rel, err)
+			return Theme{}, nil, nil, nil, fmt.Errorf("parse include %s: %w", rel, err)
 		}
+		inc.Theme = inc.Theme.Trimmed()
 
 		incDir := filepath.Dir(abs)
 		resolveActionPaths(inc.Setup, incDir)
@@ -98,20 +102,22 @@ func loadIncludes(paths []string, baseDir string, stack []string) ([]string, []A
 		}
 
 		if len(inc.Include) > 0 {
-			h, st, b, err := loadIncludes(inc.Include, incDir, append(stack, abs))
+			t, h, st, b, err := loadIncludes(inc.Include, incDir, append(stack, abs))
 			if err != nil {
-				return nil, nil, nil, err
+				return Theme{}, nil, nil, nil, err
 			}
+			allTheme = allTheme.Merge(t)
 			allHide = append(allHide, h...)
 			allSetup = append(allSetup, st...)
 			allBeats = append(allBeats, b...)
 		}
 
+		allTheme = allTheme.Merge(inc.Theme)
 		allHide = append(allHide, inc.Hide...)
 		allSetup = append(allSetup, inc.Setup...)
 		allBeats = append(allBeats, inc.Beats...)
 	}
-	return allHide, allSetup, allBeats, nil
+	return allTheme, allHide, allSetup, allBeats, nil
 }
 
 func resolveActionPaths(actions []Action, dir string) {

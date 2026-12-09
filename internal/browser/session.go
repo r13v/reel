@@ -15,6 +15,8 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
+
+	"github.com/r13v/reel/internal/scene"
 )
 
 //go:embed overlay.js
@@ -26,6 +28,7 @@ type Options struct {
 	Attach        bool
 	ProfileDir    string
 	HideSelectors []string
+	Theme         scene.Theme
 }
 
 // Session drives a single Chrome window/tab over CDP.
@@ -36,6 +39,7 @@ type Session struct {
 	unlock        func()
 	baseURL       string
 	hideSelectors []string
+	theme         scene.Theme
 	x             float64
 	y             float64
 	closed        bool
@@ -100,6 +104,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		tabCancel:     tabCancel,
 		unlock:        unlock,
 		hideSelectors: append([]string(nil), opts.HideSelectors...),
+		theme:         scene.DefaultTheme().Merge(opts.Theme),
 		x:             1200,
 		y:             650,
 	}
@@ -147,6 +152,19 @@ func (s *Session) installOverlayScript() error {
 	} else {
 		script.WriteString("window.__demoHideSelectors = [];\n")
 	}
+	themeRaw, err := json.Marshal(struct {
+		Accent     string `json:"accent"`
+		Background string `json:"background"`
+		Text       string `json:"text"`
+	}{
+		Accent:     s.theme.Accent,
+		Background: s.theme.Background,
+		Text:       s.theme.Text,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(&script, "window.__demoTheme = %s;\n", themeRaw)
 	script.WriteString(overlayJS)
 
 	if _, err := chromedp.Call(s.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
@@ -155,6 +173,27 @@ func (s *Session) installOverlayScript() error {
 		return fmt.Errorf("install cursor/HUD overlay script: %w", err)
 	}
 	return nil
+}
+
+// SetTheme updates the active overlay theme (used for the keystroke HUD) on future and current documents.
+func (s *Session) SetTheme(theme scene.Theme) error {
+	s.theme = scene.DefaultTheme().Merge(theme)
+	themeRaw, err := json.Marshal(struct {
+		Accent     string `json:"accent"`
+		Background string `json:"background"`
+		Text       string `json:"text"`
+	}{
+		Accent:     s.theme.Accent,
+		Background: s.theme.Background,
+		Text:       s.theme.Text,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = chromedp.Run(s.ctx, chromedp.Evaluate[any](
+		fmt.Sprintf("window.__demoTheme = %s; if (window.__demoApplyTheme) window.__demoApplyTheme(window.__demoTheme);", themeRaw),
+	))
+	return err
 }
 
 // SetBaseURL sets the base URL used to resolve relative goto paths.

@@ -13,15 +13,17 @@ import (
 
 	"github.com/r13v/reel/internal/browser"
 	"github.com/r13v/reel/internal/ff"
+	"github.com/r13v/reel/internal/scene"
 )
 
-const renderCacheVersion = "reel-render-v2"
+const renderCacheVersion = "reel-render-v3"
 
 // Options controls output and cache directories for rendering.
 type Options struct {
 	OutDir   string
 	CacheDir string
 	Title    string
+	Theme    scene.Theme
 }
 
 // Result summarizes all artifacts produced by Render.
@@ -71,9 +73,10 @@ func Render(ctx context.Context, inputs []BeatInput, opts Options) (*Result, err
 	audioSegs := make([]string, len(inputs))
 	cachedBeats := 0
 
+	resolvedTheme := scene.DefaultTheme().Merge(opts.Theme.Trimmed())
 	for i, in := range inputs {
 		bt := tl.Beats[i]
-		segPath, cached, err := renderBeatVideo(ctx, in, bt.Frames, cacheDir, workDir)
+		segPath, cached, err := renderBeatVideo(ctx, in, bt.Frames, resolvedTheme, cacheDir, workDir)
 		if err != nil {
 			return nil, fmt.Errorf("render video beat[%d]: %w", i, err)
 		}
@@ -175,8 +178,8 @@ func muxFinalVideo(ctx context.Context, vidListPath, rawAudioPath, afFilter stri
 	return nil
 }
 
-func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, cacheDir, workDir string) (string, bool, error) {
-	hash, err := hashBeatVideoInput(in, frames)
+func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scene.Theme, cacheDir, workDir string) (string, bool, error) {
+	hash, err := hashBeatVideoInput(in, frames, theme)
 	if err != nil {
 		return "", false, err
 	}
@@ -393,9 +396,9 @@ func escapeConcatPath(p string) string {
 	return strings.ReplaceAll(p, "'", "'\\''")
 }
 
-func hashBeatVideoInput(in BeatInput, frames int64) (string, error) {
+func hashBeatVideoInput(in BeatInput, frames int64, theme scene.Theme) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%d|%d|%v\n", renderCacheVersion, frames, in.Capture.ActionsDoneAt.Milliseconds(), in.Beat.IsSlide())
+	fmt.Fprintf(h, "%s|%d|%d|%v|%s|%s|%s\n", renderCacheVersion, frames, in.Capture.ActionsDoneAt.Milliseconds(), in.Beat.IsSlide(), theme.Accent, theme.Background, theme.Text)
 
 	if in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil {
 		fmt.Fprintf(h, "zoom:%.4f|%.2f,%.2f,%.2f,%.2f\n",

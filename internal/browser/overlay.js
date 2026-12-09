@@ -26,9 +26,10 @@
       transform: translate(-50%, 8px); opacity: 0;
       display: inline-flex; align-items: center; gap: 8px;
       padding: 12px 22px; border-radius: 12px;
-      background: rgba(17, 20, 24, 0.88); color: #f8fafc;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      background: color-mix(in srgb, var(--reel-bg, #09090b) 90%, transparent);
+      color: var(--reel-fg, #f8fafc);
+      border: 1px solid color-mix(in srgb, var(--reel-accent, #3b82f6) 55%, rgba(255, 255, 255, 0.18));
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
       font: 600 22px/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
       letter-spacing: 0.02em;
       transition: opacity .12s ease-out, transform .12s ease-out;
@@ -74,8 +75,17 @@
 
   window.__demoSetCursor = place;
 
+  const applyTheme = (t) => {
+    if (!document.documentElement || !t) return;
+    if (t.background) document.documentElement.style.setProperty('--reel-bg', t.background);
+    if (t.text) document.documentElement.style.setProperty('--reel-fg', t.text);
+    if (t.accent) document.documentElement.style.setProperty('--reel-accent', t.accent);
+  };
+  window.__demoApplyTheme = applyTheme;
+
   const mount = () => {
     if (!document.documentElement) return;
+    applyTheme(window.__demoTheme);
     if (!css.isConnected) document.documentElement.appendChild(css);
     if (!cur.isConnected) document.documentElement.appendChild(cur);
     if (!ring.isConnected) document.documentElement.appendChild(ring);

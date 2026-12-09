@@ -14,6 +14,40 @@ var (
 	validPositions = []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"}
 )
 
+// ValidateHexColor verifies that v is a strict #RRGGBB hex color.
+func ValidateHexColor(v string) error {
+	if len(v) != 7 || v[0] != '#' {
+		return fmt.Errorf("invalid hex color %q (expected #RRGGBB)", v)
+	}
+	for i := 1; i < 7; i++ {
+		c := v[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return fmt.Errorf("invalid hex color %q (expected #RRGGBB)", v)
+		}
+	}
+	return nil
+}
+
+// Validate checks that any non-empty Theme colors are valid #RRGGBB hex values.
+func (t Theme) Validate() error {
+	for _, pair := range []struct {
+		field string
+		val   string
+	}{
+		{"accent", t.Accent},
+		{"background", t.Background},
+		{"text", t.Text},
+	} {
+		if pair.val == "" {
+			continue
+		}
+		if err := ValidateHexColor(pair.val); err != nil {
+			return fmt.Errorf("theme.%s: %w", pair.field, err)
+		}
+	}
+	return nil
+}
+
 // Validate checks every scene field before browser launch or TTS synthesis.
 func (s *Scene) Validate() error {
 	if len(s.Beats) == 0 {
@@ -41,6 +75,9 @@ func (s *Scene) Validate() error {
 
 	if err := validateVoice(s.Voice, needsVoice); err != nil {
 		return fmt.Errorf("voice: %w", err)
+	}
+	if err := s.Theme.Validate(); err != nil {
+		return err
 	}
 
 	for i, sel := range s.Hide {

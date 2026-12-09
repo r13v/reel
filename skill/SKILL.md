@@ -12,6 +12,8 @@ reel config set <provider>        # Interactive terminal setup for ~/.reel/confi
 reel config set <provider> --model <id> [--base-url <url>]
                                   # Update non-secret defaults without changing API key
 reel config unset <provider>      # Remove provider from ~/.reel/config.yaml
+reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]
+                                  # Customize default accent/background/text colors
 reel config path                  # Print config file path
 reel update                       # Update reel to the latest release
 reel skill                        # Print this guide
@@ -43,6 +45,10 @@ voice:
   model: gemini-3.8-flash-tts              # or set via reel config / env var (never hardcoded)
   style: "calm, friendly"                  # optional speaking style / instructions
   # baseUrl: http://127.0.0.1:8880/v1      # optional, openai provider only (e.g. local Kokoro)
+theme:                                     # optional #RRGGBB overrides (default: Obsidian + Electric Blue)
+  accent: "#3b82f6"                        # highlights, callout border/dot, card accent, diff hunks
+  background: "#09090b"                    # card/diff/callout/HUD surface
+  text: "#f8fafc"                          # card/diff/callout/HUD foreground text
 include:
   - flows/login.yaml                       # merged before this file's hide, setup, beats
 hide:
@@ -79,7 +85,11 @@ beats:
 
 ### `include` Files
 
-Included YAML files may contain only `include`, `hide`, `setup`, and `beats`. `reel` resolves include paths relative to the declaring YAML file, prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+Included YAML files may contain only `theme`, `include`, `hide`, `setup`, and `beats`. `reel` resolves include paths relative to the declaring YAML file, merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+
+### Theme Customization
+
+Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#09090b"`, `text: "#f8fafc"`). Precedence: `scene.yaml` > `~/.reel/config.yaml` (`reel config theme`) > default. When recording a project with a distinct brand color in its CSS or Tailwind config, you may set `theme.accent` to match it.
 
 ### Locators
 
@@ -128,7 +138,7 @@ Each action item must set **exactly one** operation:
 
 - `camera` (browser beats only; render-time effects):
   - `zoom: {<inline Locator>, scale: 1.6}` (smooth ease-in/hold/ease-out zoom; `scale > 1.0`)
-  - `highlight: <Locator>` (green focus outline around element)
+  - `highlight: <Locator>` (focus outline around element using `theme.accent`)
   - `dim: <Locator>` (dims page around element)
 - `callout` (browser beats only):
   - `{text: "...", target: <Locator>, position: top|bottom|left|right|top-left|top-right|bottom-left|bottom-right}`

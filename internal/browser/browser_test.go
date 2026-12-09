@@ -352,7 +352,7 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Session) {
 	t.Helper()
 	cardPath := filepath.Join(t.TempDir(), "title.png")
-	if err := sess.RenderCard(ctx, scene.Card{Kind: "title", Title: "Saved Views", Subtitle: "PR #42"}, cardPath); err != nil {
+	if err := sess.RenderCard(ctx, scene.Card{Kind: "title", Title: "Saved Views", Subtitle: "PR #42"}, scene.DefaultTheme(), cardPath); err != nil {
 		t.Fatalf("RenderCard failed: %v", err)
 	}
 	assert1080pPNG(t, cardPath)
@@ -368,7 +368,7 @@ func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Ses
 		Base:  "HEAD~1",
 		Head:  "HEAD",
 		Title: "Filter open tasks",
-	}, diffPath); err != nil {
+	}, scene.DefaultTheme(), diffPath); err != nil {
 		t.Fatalf("RenderDiff (subdir modified) failed: %v", err)
 	}
 	assert1080pPNG(t, diffPath)
@@ -378,13 +378,13 @@ func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Ses
 		Path: "added.go",
 		Base: "HEAD~1",
 		Head: "HEAD",
-	}, addedDiffPath); err != nil {
+	}, scene.DefaultTheme(), addedDiffPath); err != nil {
 		t.Fatalf("RenderDiff (newly added file) failed: %v", err)
 	}
 	assert1080pPNG(t, addedDiffPath)
 
 	overlayPath := filepath.Join(t.TempDir(), "overlay.png")
-	if err := sess.RenderCameraOverlay(ctx, nil, &Rect{X: 400, Y: 400, W: 200, H: 60}, overlayPath); err != nil {
+	if err := sess.RenderCameraOverlay(ctx, nil, &Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
 		t.Fatalf("RenderCameraOverlay failed: %v", err)
 	}
 	assert1080pPNG(t, overlayPath)

@@ -165,6 +165,7 @@ Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and fo
   <span class="tok-k">provider:</span> <span class="tok-s">gemini</span>
   <span class="tok-k">voice:</span> <span class="tok-s">Kore</span>
   <span class="tok-k">model:</span> <span class="tok-s">gemini-3.8-flash-tts</span>
+<span class="tok-k">theme:</span> { <span class="tok-k">accent:</span> <span class="tok-s">"#3b82f6"</span> } <span class="tok-c"># optional #RRGGBB</span>
 <span class="tok-k">beats:</span>
   - <span class="tok-k">card:</span> { <span class="tok-k">kind:</span> <span class="tok-s">title</span>, <span class="tok-k">title:</span> <span class="tok-s">Saved Views</span> }
     <span class="tok-k">chapter:</span> <span class="tok-s">Intro</span>
@@ -200,6 +201,7 @@ chrome:   <span class="tok-ok">ok</span> (Google Chrome 158.0.8127.109)
 ffmpeg:   <span class="tok-ok">ok</span> (embedded, ffmpeg version 8.0)
 profile:  ~/.reel/chrome (ready)
 config:   ~/.reel/config.yaml (present, 0600)
+theme:    default (accent=#3b82f6, background=#09090b, text=#f8fafc)
 tts:
   gemini:     <span class="tok-ok">ready</span> (key: ~/.reel/config.yaml, model: gemini-3.8-flash-tts)
   openai:     not configured (run: reel config set openai)
@@ -327,6 +329,7 @@ review:     out/review/report.md (sheet: out/review/sheet.png)</code></pre>
 <span class="tok-ok">reel status</span>                             <span class="tok-c"># Check Chrome, embedded ffmpeg, profile, config, and TTS</span>
 <span class="tok-ok">reel config set</span> &lt;provider&gt;              <span class="tok-c"># Interactive terminal setup for ~/.reel/config.yaml (0600)</span>
 <span class="tok-ok">reel config unset</span> &lt;provider&gt;            <span class="tok-c"># Remove provider from ~/.reel/config.yaml</span>
+<span class="tok-ok">reel config theme</span> [flags]               <span class="tok-c"># Customize default accent/background/text (#RRGGBB)</span>
 <span class="tok-ok">reel config path</span>                        <span class="tok-c"># Print active config path</span>
 <span class="tok-ok">reel update</span>                             <span class="tok-c"># Update reel via Homebrew Cask or install.sh</span>
 <span class="tok-ok">reel skill</span>                              <span class="tok-c"># Print full LLM-agent guide (SKILL.md)</span>

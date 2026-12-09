@@ -33,10 +33,47 @@ var setTransparentBG = cdp.Command[setTransparentBGParams, cdp.Empty]{
 	Method: "Emulation.setDefaultBackgroundColorOverride",
 }
 
+type themeCSS struct {
+	Accent     template.CSS
+	Background template.CSS
+	Text       template.CSS
+}
+
+func resolveThemeCSS(theme scene.Theme) (themeCSS, error) {
+	resolved := scene.DefaultTheme().Merge(theme.Trimmed())
+	if err := resolved.Validate(); err != nil {
+		return themeCSS{}, err
+	}
+	return themeCSS{
+		//nolint:gosec // G203: theme colors are strictly validated as #RRGGBB hex strings above
+		Accent: template.CSS(resolved.Accent),
+		//nolint:gosec // G203: theme colors are strictly validated as #RRGGBB hex strings above
+		Background: template.CSS(resolved.Background),
+		//nolint:gosec // G203: theme colors are strictly validated as #RRGGBB hex strings above
+		Text: template.CSS(resolved.Text),
+	}, nil
+}
+
+type cardView struct {
+	Kind     string
+	Title    string
+	Subtitle string
+	Theme    themeCSS
+}
+
 // RenderCard renders a title, section, or end card to a 1920x1080 PNG using headless Chrome.
-func (s *Session) RenderCard(ctx context.Context, card scene.Card, outPath string) error {
+func (s *Session) RenderCard(ctx context.Context, card scene.Card, theme scene.Theme, outPath string) error {
+	tCSS, err := resolveThemeCSS(theme)
+	if err != nil {
+		return err
+	}
 	var buf bytes.Buffer
-	if err := cardTemplate.Execute(&buf, card); err != nil {
+	if err := cardTemplate.Execute(&buf, cardView{
+		Kind:     card.Kind,
+		Title:    card.Title,
+		Subtitle: card.Subtitle,
+		Theme:    tCSS,
+	}); err != nil {
 		return fmt.Errorf("render card HTML: %w", err)
 	}
 	return s.renderHTML(ctx, buf.String(), outPath, false)
@@ -53,10 +90,15 @@ type diffView struct {
 	Base  string
 	Head  string
 	Lines []diffLine
+	Theme themeCSS
 }
 
 // RenderDiff runs git diff for base..head on path (resolved from repo root) and renders a 1920x1080 PNG code slide.
-func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Diff, outPath string) error {
+func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Diff, theme scene.Theme, outPath string) error {
+	tCSS, err := resolveThemeCSS(theme)
+	if err != nil {
+		return err
+	}
 	rootCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--show-toplevel")
 	rootOut, err := rootCmd.CombinedOutput()
 	if err != nil {
@@ -119,6 +161,7 @@ func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Dif
 		Base:  diff.Base,
 		Head:  diff.Head,
 		Lines: lines,
+		Theme: tCSS,
 	}); err != nil {
 		return fmt.Errorf("render diff HTML: %w", err)
 	}
@@ -134,10 +177,15 @@ func gitBlobExists(ctx context.Context, repoRoot, ref, path string) bool {
 type cameraOverlayView struct {
 	DimStyle       template.CSS
 	HighlightStyle template.CSS
+	Theme          themeCSS
 }
 
 // RenderCameraOverlay renders a transparent 1920x1080 RGBA PNG containing dim and/or highlight overlays.
-func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect, outPath string) error {
+func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect, theme scene.Theme, outPath string) error {
+	tCSS, err := resolveThemeCSS(theme)
+	if err != nil {
+		return err
+	}
 	rectCSS := func(r *Rect) template.CSS {
 		if r == nil {
 			return ""
@@ -149,6 +197,7 @@ func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect,
 	if err := cameraOverlayTemplate.Execute(&buf, cameraOverlayView{
 		DimStyle:       rectCSS(padRect(dim, 12)),
 		HighlightStyle: rectCSS(padRect(highlight, 8)),
+		Theme:          tCSS,
 	}); err != nil {
 		return fmt.Errorf("render camera overlay HTML: %w", err)
 	}
@@ -158,16 +207,22 @@ func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect,
 type calloutOverlayView struct {
 	Text  string
 	Style template.CSS
+	Theme themeCSS
 }
 
 // RenderCalloutOverlay renders a transparent 1920x1080 RGBA PNG containing a positioned callout pill.
-func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *Rect, outPath string) error {
+func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *Rect, theme scene.Theme, outPath string) error {
+	tCSS, err := resolveThemeCSS(theme)
+	if err != nil {
+		return err
+	}
 	//nolint:gosec // G203: CSS string contains only static positions and numeric coordinates formatted in Go
 	style := template.CSS(computeCalloutPosition(target, callout.Position))
 	var buf bytes.Buffer
 	if err := calloutOverlayTemplate.Execute(&buf, calloutOverlayView{
 		Text:  callout.Text,
 		Style: style,
+		Theme: tCSS,
 	}); err != nil {
 		return fmt.Errorf("render callout overlay HTML: %w", err)
 	}
@@ -305,12 +360,12 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; }
 body {
   display: flex; flex-direction: column; justify-content: center; padding: 140px 160px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
-  background: radial-gradient(circle at 82% 18%, #1e3a2f 0%, #0f1715 58%, #090d0c 100%);
-  color: #f4f7f5;
+  background: radial-gradient(circle at 82% 18%, color-mix(in srgb, {{.Theme.Accent}} 22%, {{.Theme.Background}}) 0%, {{.Theme.Background}} 62%, color-mix(in srgb, {{.Theme.Background}} 82%, #000000) 100%);
+  color: {{.Theme.Text}};
 }
 .eyebrow {
   text-transform: uppercase; letter-spacing: 0.22em; font-size: 22px; font-weight: 600;
-  color: #86efac; margin-bottom: 28px;
+  color: {{.Theme.Accent}}; margin-bottom: 28px;
 }
 h1 {
   font-size: 92px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.06;
@@ -318,10 +373,10 @@ h1 {
 }
 .subtitle {
   margin-top: 34px; font-size: 36px; font-weight: 400; line-height: 1.4;
-  color: #b5c4bc; max-width: 1200px;
+  color: color-mix(in srgb, {{.Theme.Text}} 70%, {{.Theme.Background}}); max-width: 1200px;
 }
 .rule {
-  margin-top: 56px; width: 120px; height: 5px; border-radius: 3px; background: #4ade80;
+  margin-top: 56px; width: 120px; height: 5px; border-radius: 3px; background: {{.Theme.Accent}};
 }
 </style></head><body>
   <div class="eyebrow">{{.Kind}}</div>
@@ -337,30 +392,38 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; }
 body {
   display: flex; flex-direction: column; padding: 64px 84px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
-  background: #0d1117; color: #e6edf3;
+  background: {{.Theme.Background}}; color: {{.Theme.Text}};
 }
 header {
   display: flex; align-items: baseline; justify-content: space-between;
-  padding-bottom: 26px; border-bottom: 1px solid #30363d; margin-bottom: 26px;
+  padding-bottom: 26px; border-bottom: 1px solid color-mix(in srgb, {{.Theme.Text}} 15%, {{.Theme.Background}}); margin-bottom: 26px;
 }
 h1 { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; }
 .meta {
-  font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 20px; color: #8b949e;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 20px;
+  color: color-mix(in srgb, {{.Theme.Text}} 62%, {{.Theme.Background}});
 }
 .badge {
-  display: inline-block; padding: 4px 12px; border-radius: 6px; background: #161b22;
-  border: 1px solid #30363d; color: #c9d1d9; margin-left: 10px;
+  display: inline-block; padding: 4px 12px; border-radius: 6px;
+  background: color-mix(in srgb, {{.Theme.Accent}} 14%, {{.Theme.Background}});
+  border: 1px solid color-mix(in srgb, {{.Theme.Accent}} 45%, transparent);
+  color: {{.Theme.Text}}; margin-left: 10px;
 }
 .code {
-  flex: 1; background: #161b22; border: 1px solid #30363d; border-radius: 14px;
+  flex: 1; background: color-mix(in srgb, {{.Theme.Text}} 4%, {{.Theme.Background}});
+  border: 1px solid color-mix(in srgb, {{.Theme.Text}} 15%, {{.Theme.Background}}); border-radius: 14px;
   padding: 24px 0; overflow: hidden;
   font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 21px; line-height: 1.48;
 }
 .line { white-space: pre; padding: 1px 28px; overflow: hidden; text-overflow: ellipsis; }
 .line.add { background: rgba(46, 160, 67, 0.20); color: #aff5b4; }
 .line.del { background: rgba(248, 81, 73, 0.20); color: #ffdcd7; }
-.line.hunk { background: rgba(56, 139, 253, 0.16); color: #79c0ff; padding-top: 6px; padding-bottom: 6px; }
-.line.ctx { color: #c9d1d9; }
+.line.hunk {
+  background: color-mix(in srgb, {{.Theme.Accent}} 18%, transparent);
+  color: color-mix(in srgb, {{.Theme.Accent}} 65%, #ffffff);
+  padding-top: 6px; padding-bottom: 6px;
+}
+.line.ctx { color: color-mix(in srgb, {{.Theme.Text}} 84%, {{.Theme.Background}}); }
 </style></head><body>
   <header>
     <h1>{{.Title}}</h1>
@@ -377,12 +440,12 @@ var cameraOverlayTemplate = template.Must(template.New("cameraOverlay").Parse(`<
 html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; position: relative; }
 .dim-hole {
   position: absolute; border-radius: 14px;
-  box-shadow: 0 0 0 9999px rgba(8, 12, 16, 0.56);
+  box-shadow: 0 0 0 9999px color-mix(in srgb, {{.Theme.Background}} 64%, transparent);
 }
 .highlight-box {
   position: absolute; border-radius: 12px;
-  border: 4px solid #22c55e;
-  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.28), 0 8px 28px rgba(0, 0, 0, 0.25);
+  border: 4px solid {{.Theme.Accent}};
+  box-shadow: 0 0 0 4px color-mix(in srgb, {{.Theme.Accent}} 28%, transparent), 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 </style></head><body>
 {{if .DimStyle}}<div class="dim-hole" style="{{.DimStyle}}"></div>{{end}}
@@ -395,12 +458,18 @@ var calloutOverlayTemplate = template.Must(template.New("calloutOverlay").Parse(
 html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; position: relative; }
 .callout {
   position: absolute; max-width: 680px;
+  display: inline-flex; align-items: center; gap: 14px;
   padding: 16px 24px; border-radius: 14px;
-  background: rgba(15, 23, 20, 0.92); color: #f8fafc;
-  border: 1.5px solid rgba(74, 222, 128, 0.65);
+  background: color-mix(in srgb, {{.Theme.Background}} 92%, transparent); color: {{.Theme.Text}};
+  border: 1.5px solid color-mix(in srgb, {{.Theme.Accent}} 68%, transparent);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
   font: 600 24px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
 }
+.callout-dot {
+  width: 10px; height: 10px; flex: 0 0 auto; border-radius: 999px;
+  background: {{.Theme.Accent}};
+  box-shadow: 0 0 0 4px color-mix(in srgb, {{.Theme.Accent}} 25%, transparent);
+}
 </style></head><body>
-<div class="callout" style="{{.Style}}">{{.Text}}</div>
+<div class="callout" style="{{.Style}}"><span class="callout-dot"></span><span>{{.Text}}</span></div>
 </body></html>`))

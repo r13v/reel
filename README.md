@@ -94,11 +94,13 @@ reel config set openai
 reel config set elevenlabs
 ```
 
-Update non-secret defaults non-interactively or remove a provider:
+Update non-secret defaults, customize default colors, or remove a provider:
 
 ```bash
 reel config set gemini --model gemini-3.8-flash-tts
 reel config set openai --base-url http://127.0.0.1:8880/v1 --model kokoro
+reel config theme --accent "#3b82f6" --background "#09090b" --text "#f8fafc"
+reel config theme --reset
 reel config unset gemini
 reel config path
 ```
@@ -119,8 +121,8 @@ reel update
 ```bash
 reel                                    # short help
 reel --version                          # print version
-reel status                             # check Chrome, ffmpeg, profile, config, and TTS
-reel config set|unset|path ...          # manage ~/.reel/config.yaml (0600)
+reel status                             # check Chrome, ffmpeg, profile, config, theme, and TTS
+reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
 reel update                             # update reel to the latest release
 reel skill                              # print full LLM-agent guide (SKILL.md)
 reel browser [url]                      # open ~/.reel/chrome visibly for login/setup

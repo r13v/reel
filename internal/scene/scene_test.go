@@ -411,3 +411,57 @@ beats:
 		})
 	}
 }
+
+func TestThemeMergeValidationAndInclude(t *testing.T) {
+	def := DefaultTheme()
+	if def.Accent != "#3b82f6" || def.Background != "#09090b" || def.Text != "#f8fafc" {
+		t.Fatalf("unexpected DefaultTheme: %+v", def)
+	}
+	merged := def.Merge(Theme{Accent: "#a855f7"})
+	if merged.Accent != "#a855f7" || merged.Background != def.Background || merged.Text != def.Text {
+		t.Fatalf("unexpected Merge result: %+v", merged)
+	}
+
+	for _, bad := range []string{"#fff", "3b82f6", "#gggggg", "#1234567", "blue"} {
+		if err := ValidateHexColor(bad); err == nil {
+			t.Fatalf("expected ValidateHexColor(%q) to fail", bad)
+		}
+	}
+	if err := ValidateHexColor("#3B82f6"); err != nil {
+		t.Fatalf("expected valid hex color to pass, got %v", err)
+	}
+
+	dir := t.TempDir()
+	writeTempFile(t, dir, "brand.yaml", `
+theme:
+  accent: "#a855f7"
+  background: "#0c0a14"
+`)
+	mainPath := writeTempFile(t, dir, "scene.yaml", `
+include:
+  - brand.yaml
+theme:
+  accent: "#06b6d4"
+beats:
+  - card: {kind: title, title: Demo}
+    duration: 2s
+`)
+	sc, err := Load(mainPath)
+	if err != nil {
+		t.Fatalf("Load with include theme failed: %v", err)
+	}
+	if sc.Theme.Accent != "#06b6d4" || sc.Theme.Background != "#0c0a14" || sc.Theme.Text != "" {
+		t.Fatalf("expected parent accent override + included background, got %+v", sc.Theme)
+	}
+
+	badPath := writeTempFile(t, dir, "bad.yaml", `
+theme:
+  background: "not-hex"
+beats:
+  - card: {kind: title, title: Demo}
+    duration: 2s
+`)
+	if _, err := Load(badPath); err == nil || !strings.Contains(err.Error(), "theme.background") {
+		t.Fatalf("expected theme.background validation error, got %v", err)
+	}
+}

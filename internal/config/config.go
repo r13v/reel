@@ -11,11 +11,14 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/r13v/reel/internal/scene"
 )
 
 // Config holds user-level reel settings persisted in ~/.reel/config.yaml (0600).
 type Config struct {
 	Providers map[string]ProviderConfig `yaml:"providers,omitempty"`
+	Theme     scene.Theme               `yaml:"theme,omitempty"`
 }
 
 // ProviderConfig holds credentials and defaults for a single cloud/API TTS provider.
@@ -83,13 +86,14 @@ func Load(path string) (*Config, bool, error) {
 		p.BaseURL = strings.TrimSpace(p.BaseURL)
 		cfg.Providers[name] = p
 	}
+	cfg.Theme = cfg.Theme.Trimmed()
 	if err := cfg.Validate(); err != nil {
 		return nil, true, fmt.Errorf("invalid config %s: %w", path, err)
 	}
 	return &cfg, true, nil
 }
 
-// Validate checks provider names and field constraints.
+// Validate checks provider names, field constraints, and theme hex colors.
 func (c *Config) Validate() error {
 	if c == nil {
 		return nil
@@ -108,7 +112,7 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	return nil
+	return c.Theme.Validate()
 }
 
 // Save validates and atomically writes cfg to path with 0700 parent dir and 0600 file mode.
@@ -116,7 +120,9 @@ func Save(path string, cfg *Config) error {
 	if cfg == nil {
 		cfg = &Config{}
 	}
-	clean := &Config{}
+	clean := &Config{
+		Theme: cfg.Theme.Trimmed(),
+	}
 	for name, p := range cfg.Providers {
 		p.APIKey = strings.TrimSpace(p.APIKey)
 		p.Model = strings.TrimSpace(p.Model)
@@ -134,7 +140,7 @@ func Save(path string, cfg *Config) error {
 	}
 
 	var data []byte
-	if len(clean.Providers) > 0 {
+	if len(clean.Providers) > 0 || !clean.Theme.IsZero() {
 		var err error
 		data, err = yaml.Marshal(clean)
 		if err != nil {
