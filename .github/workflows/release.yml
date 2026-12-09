@@ -3,9 +3,15 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "site/**"
-      - ".github/workflows/pages.yml"
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "skill/**"
+      - "scripts/**"
+      - "go.mod"
+      - "go.sum"
+      - "mise.toml"
+      - ".goreleaser.yaml"
   workflow_dispatch:
 
 permissions:
