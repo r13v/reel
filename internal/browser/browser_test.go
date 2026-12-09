@@ -109,6 +109,37 @@ func TestProfileLockAndAttachURL(t *testing.T) {
 	}
 }
 
+func TestProfileStatusReadOnly(t *testing.T) {
+	missingDir := filepath.Join(t.TempDir(), "not-created")
+	if got := ProfileStatus(missingDir); got != "not created yet" {
+		t.Fatalf("expected 'not created yet', got %q", got)
+	}
+	if _, err := os.Stat(missingDir); !os.IsNotExist(err) {
+		t.Fatalf("ProfileStatus must not create missing profile dir, stat err=%v", err)
+	}
+
+	dir := t.TempDir()
+	if got := ProfileStatus(dir); got != "ready" {
+		t.Fatalf("expected 'ready' for existing empty dir, got %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".reel.lock")); !os.IsNotExist(err) {
+		t.Fatalf("ProfileStatus must not create .reel.lock, stat err=%v", err)
+	}
+
+	unlock, err := AcquireProfileLock(dir)
+	if err != nil {
+		t.Fatalf("AcquireProfileLock failed: %v", err)
+	}
+	if got := ProfileStatus(dir); got != "locked" {
+		unlock()
+		t.Fatalf("expected 'locked' while flock held, got %q", got)
+	}
+	unlock()
+	if got := ProfileStatus(dir); got != "ready" {
+		t.Fatalf("expected 'ready' after unlock, got %q", got)
+	}
+}
+
 func TestKeySpecParsing(t *testing.T) {
 	cases := []struct {
 		spec string

@@ -28,6 +28,10 @@ const helpText = `reel — record narrated 1080p60 PR walkthrough videos from a 
 Usage:
   reel                                    Show this help
   reel --version                          Print version
+  reel status                             Check Chrome, embedded ffmpeg, profile, config, and TTS
+  reel config set <provider>              Configure TTS credentials/defaults in ~/.reel/config.yaml
+  reel config unset <provider>            Remove provider from ~/.reel/config.yaml
+  reel config path                        Print config file path
   reel update                             Update reel to the latest release
   reel skill                              Print the full agent guide (SKILL.md)
   reel preview [--attach] <scene.yaml>    Run scene visibly in Chrome (no TTS, no recording)
@@ -35,7 +39,7 @@ Usage:
                                           Narrate, capture, render MP4 + subtitles + out/review/
   reel browser [url]                      Open ~/.reel/chrome visibly for manual login/setup
 
-For LLM agents: run 'reel skill' to read the complete YAML schema, locators, pacing, and camera guide.
+For LLM agents: run 'reel status' to check setup and 'reel skill' to read the complete YAML schema, locators, pacing, and camera guide.
 `
 
 func main() {
@@ -61,6 +65,10 @@ func run(args []string, stdout io.Writer) error {
 		}
 		_, err := fmt.Fprintln(stdout, version)
 		return err
+	case "status":
+		return runStatus(ctx, args[1:], stdout)
+	case "config":
+		return runConfig(args[1:], defaultConfigIO(stdout))
 	case "update":
 		if len(args) != 1 {
 			return fmt.Errorf("usage: reel update")
@@ -231,7 +239,7 @@ func synthesizeScene(ctx context.Context, sc *scene.Scene) ([]string, []time.Dur
 		}
 		env, err := tts.LoadEnv(cwd, sc.Dir)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("load .env: %w", err)
+			return nil, nil, nil, fmt.Errorf("load config/.env: %w", err)
 		}
 		synth, err := tts.NewSynthesizer(sc.Voice, env)
 		if err != nil {

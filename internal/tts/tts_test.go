@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/r13v/reel/internal/config"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -373,6 +374,8 @@ func TestMissingCredentialsAndModelFailFast(t *testing.T) {
 	t.Setenv("ELEVENLABS_MODEL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_TTS_MODEL", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("REEL_CONFIG_PATH", filepath.Join(t.TempDir(), "nonexistent.yaml"))
 
 	cases := []struct {
 		name    string
@@ -427,11 +430,31 @@ func TestMissingCredentialsAndModelFailFast(t *testing.T) {
 
 func TestLoadDotEnv(t *testing.T) {
 	dir := t.TempDir()
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := config.Save(cfgPath, &config.Config{
+		Providers: map[string]config.ProviderConfig{
+			"gemini": {
+				APIKey: "from-config",
+				Model:  "gemini-from-config",
+			},
+			"openai": {
+				Model:   "openai-from-config",
+				BaseURL: "http://127.0.0.1:8880/v1",
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REEL_CONFIG_PATH", cfgPath)
+
 	content := "# comment\nGEMINI_API_KEY=\"secret-val\"\nexport OPENAI_TTS_MODEL='gpt-test'\n"
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GEMINI_API_KEY", "from-process")
+	t.Setenv("GEMINI_TTS_MODEL", "")
+	t.Setenv("OPENAI_TTS_MODEL", "")
+	t.Setenv("OPENAI_BASE_URL", "")
 
 	env, err := LoadEnv(dir)
 	if err != nil {
@@ -440,7 +463,70 @@ func TestLoadDotEnv(t *testing.T) {
 	if got := env.Get("GEMINI_API_KEY"); got != "from-process" {
 		t.Fatalf("expected process env precedence, got %q", got)
 	}
+	if src := env.Source("GEMINI_API_KEY"); src != "env" {
+		t.Fatalf("expected source env, got %q", src)
+	}
 	if got := env.Get("OPENAI_TTS_MODEL"); got != "gpt-test" {
-		t.Fatalf("expected dotenv value, got %q", got)
+		t.Fatalf("expected dotenv value over config.yaml, got %q", got)
+	}
+	if src := env.Source("OPENAI_TTS_MODEL"); src != ".env" {
+		t.Fatalf("expected source .env, got %q", src)
+	}
+	if got := env.Get("GEMINI_TTS_MODEL"); got != "gemini-from-config" {
+		t.Fatalf("expected config.yaml model, got %q", got)
+	}
+	if src := env.Source("GEMINI_TTS_MODEL"); src != cfgPath {
+		t.Fatalf("expected source %q, got %q", cfgPath, src)
+	}
+	if got := env.Get("OPENAI_BASE_URL"); got != "http://127.0.0.1:8880/v1" {
+		t.Fatalf("expected config.yaml base_url, got %q", got)
+	}
+	if src := env.Source("MISSING_KEY"); src != "" {
+		t.Fatalf("expected empty source for missing key, got %q", src)
+	}
+}
+
+func TestOpenAIBaseURLFromConfig(t *testing.T) {
+	pcmBytes := makeTestPCM(2400)
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write(pcmBytes)
+	}))
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := config.Save(cfgPath, &config.Config{
+		Providers: map[string]config.ProviderConfig{
+			"openai": {
+				Model:   "kokoro",
+				BaseURL: srv.URL + "/v1",
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REEL_CONFIG_PATH", cfgPath)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_TTS_MODEL", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	env, err := LoadEnv(t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadEnv failed: %v", err)
+	}
+	s, err := NewSynthesizer(scene.Voice{Provider: "openai", Voice: "af_heart"}, env, WithCacheDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewSynthesizer failed: %v", err)
+	}
+	if _, err := s.Synthesize(context.Background(), "Hello from local config."); err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+	if gotPath != "/v1/audio/speech" {
+		t.Fatalf("unexpected path: %q", gotPath)
+	}
+	if gotAuth != "" {
+		t.Fatalf("expected empty auth header, got %q", gotAuth)
 	}
 }

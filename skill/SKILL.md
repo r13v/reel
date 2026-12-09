@@ -7,6 +7,12 @@
 ```bash
 reel                              # Short help
 reel --version                    # Print version
+reel status                       # Check Chrome, embedded ffmpeg, profile, config, and TTS
+reel config set <provider>        # Interactive terminal setup for ~/.reel/config.yaml (0600)
+reel config set <provider> --model <id> [--base-url <url>]
+                                  # Update non-secret defaults without changing API key
+reel config unset <provider>      # Remove provider from ~/.reel/config.yaml
+reel config path                  # Print config file path
 reel update                       # Update reel to the latest release
 reel skill                        # Print this guide
 reel browser [url]                # Open persistent ~/.reel/chrome visibly for manual login
@@ -34,7 +40,7 @@ url: http://localhost:3000/tasks           # http://, https://, file:///..., or 
 voice:
   provider: gemini                         # gemini | elevenlabs | openai | say | espeak
   voice: Kore                              # voice name/ID (optional for say and espeak)
-  model: gemini-3.8-flash-tts              # or set via env var (never hardcoded)
+  model: gemini-3.8-flash-tts              # or set via reel config / env var (never hardcoded)
   style: "calm, friendly"                  # optional speaking style / instructions
   # baseUrl: http://127.0.0.1:8880/v1      # optional, openai provider only (e.g. local Kokoro)
 include:
@@ -134,15 +140,20 @@ Each action item must set **exactly one** operation:
 
 ## TTS Providers & Environment
 
-Set API keys and model IDs in the process environment or in a `.env` file (never commit `.env`). `reel` does not hardcode TTS model IDs.
+`reel` resolves TTS credentials and defaults with strict precedence:
+1. Process environment variables
+2. Local `.env` (working directory or scene directory; never commit `.env`)
+3. User config `~/.reel/config.yaml` (`0600`, override path with `REEL_CONFIG_PATH`), managed via `reel config set|unset|path`
 
-| Provider | API Key Env | Model Source (`voice.model` or env) | Notes |
+`reel` does not hardcode TTS model IDs. Never ask users to paste API keys into chat — ask them to run `reel config set <provider>` in their own terminal and verify with `reel status`.
+
+| Provider | API Key Env | Model Source (`voice.model` or env/config) | Notes |
 |---|---|---|---|
 | `say` | none | none | macOS built-in voice, free local dry runs |
 | `espeak` | none | none | Linux/local offline voice via `espeak-ng` in `PATH` |
 | `gemini` | `GEMINI_API_KEY` | `GEMINI_TTS_MODEL` | Requires `voice.voice` (e.g. `Kore`); supports `style` |
 | `elevenlabs` | `ELEVENLABS_API_KEY` | `ELEVENLABS_MODEL` | Requires `voice.voice` (voice ID) |
-| `openai` | `OPENAI_API_KEY` | `OPENAI_TTS_MODEL` | Set `voice.baseUrl` for local servers (e.g. Kokoro); API key optional with custom `baseUrl` |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_TTS_MODEL` | Set `voice.baseUrl` or `OPENAI_BASE_URL` (`base_url` in config) for local servers (e.g. Kokoro); API key optional with custom `baseUrl` |
 
 `reel` caches synthesized audio and rendered beat clips by content hash under `~/Library/Caches/reel/` (macOS) or `~/.cache/reel/` (Linux). Re-running `reel record` rebuilds only changed beats.
 

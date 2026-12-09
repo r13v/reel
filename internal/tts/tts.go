@@ -161,13 +161,13 @@ func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, err
 func initGeminiSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
 	apiKey := env.Get("GEMINI_API_KEY")
 	if apiKey == "" {
-		return errors.New("gemini TTS requires GEMINI_API_KEY in environment or .env")
+		return errors.New("gemini TTS requires GEMINI_API_KEY (run: reel config set gemini, or set in env/.env)")
 	}
 	if s.model == "" {
 		s.model = env.Get("GEMINI_TTS_MODEL")
 	}
 	if s.model == "" {
-		return errors.New("gemini TTS requires voice.model in scene YAML or GEMINI_TTS_MODEL in environment/.env")
+		return errors.New("gemini TTS requires voice.model in scene YAML, GEMINI_TTS_MODEL, or reel config set gemini")
 	}
 	if s.voice == "" {
 		return errors.New("gemini TTS requires voice.voice in scene YAML")
@@ -182,13 +182,13 @@ func initGeminiSynthesizer(s *Synthesizer, env Env, endpoint string, client *htt
 func initElevenLabsSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
 	apiKey := env.Get("ELEVENLABS_API_KEY")
 	if apiKey == "" {
-		return errors.New("elevenlabs TTS requires ELEVENLABS_API_KEY in environment or .env")
+		return errors.New("elevenlabs TTS requires ELEVENLABS_API_KEY (run: reel config set elevenlabs, or set in env/.env)")
 	}
 	if s.model == "" {
 		s.model = env.Get("ELEVENLABS_MODEL")
 	}
 	if s.model == "" {
-		return errors.New("elevenlabs TTS requires voice.model in scene YAML or ELEVENLABS_MODEL in environment/.env")
+		return errors.New("elevenlabs TTS requires voice.model in scene YAML, ELEVENLABS_MODEL, or reel config set elevenlabs")
 	}
 	if s.voice == "" {
 		return errors.New("elevenlabs TTS requires voice.voice (voice ID) in scene YAML")
@@ -202,6 +202,9 @@ func initElevenLabsSynthesizer(s *Synthesizer, env Env, endpoint string, client 
 
 func initOpenAISynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
 	baseURL := s.baseURL
+	if baseURL == "" {
+		baseURL = strings.TrimRight(env.Get("OPENAI_BASE_URL"), "/")
+	}
 	if endpoint != "" {
 		baseURL = endpoint
 	}
@@ -209,14 +212,14 @@ func initOpenAISynthesizer(s *Synthesizer, env Env, endpoint string, client *htt
 	if baseURL == "" {
 		baseURL = defaultOpenAIBaseURL
 		if apiKey == "" {
-			return errors.New("openai TTS requires OPENAI_API_KEY in environment or .env (or a custom voice.baseUrl)")
+			return errors.New("openai TTS requires OPENAI_API_KEY (run: reel config set openai, or set a custom baseUrl)")
 		}
 	}
 	if s.model == "" {
 		s.model = env.Get("OPENAI_TTS_MODEL")
 	}
 	if s.model == "" {
-		return errors.New("openai TTS requires voice.model in scene YAML or OPENAI_TTS_MODEL in environment/.env")
+		return errors.New("openai TTS requires voice.model in scene YAML, OPENAI_TTS_MODEL, or reel config set openai")
 	}
 	if s.voice == "" {
 		return errors.New("openai TTS requires voice.voice in scene YAML")

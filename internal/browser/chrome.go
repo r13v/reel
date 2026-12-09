@@ -33,6 +33,38 @@ func supportedPlatform(goos, goarch string) bool {
 	}
 }
 
+// ChromePath returns the resolved Google Chrome binary path.
+func ChromePath() (string, error) {
+	return chromePath()
+}
+
+// ProfileStatus reports whether profileDir is "ready", "locked", or "not created yet"
+// without creating or modifying files.
+func ProfileStatus(profileDir string) string {
+	info, err := os.Stat(profileDir)
+	if err != nil || !info.IsDir() {
+		return "not created yet"
+	}
+	singletonPath := filepath.Join(profileDir, "SingletonLock")
+	if target, err := os.Readlink(singletonPath); err == nil {
+		if pid, ok := parseSingletonPID(target); ok && processAlive(pid) {
+			return "locked"
+		}
+	}
+	lockPath := filepath.Join(profileDir, ".reel.lock")
+	f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+	if err == nil {
+		flockErr := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if flockErr != nil {
+			_ = f.Close()
+			return "locked"
+		}
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}
+	return "ready"
+}
+
 func chromePath() (string, error) {
 	if custom := os.Getenv("REEL_CHROME_PATH"); custom != "" {
 		//nolint:gosec // G703: REEL_CHROME_PATH is an explicit user-configured Chrome binary path
