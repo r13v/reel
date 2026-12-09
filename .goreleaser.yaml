@@ -6,24 +6,39 @@ builds:
   - id: darwin
     main: ./cmd/reel
     binary: reel
-    env:
+    env: &env
       - CGO_ENABLED=0
     goos: [darwin]
     goarch: [arm64]
-    flags:
+    flags: &flags
       - -trimpath
-    ldflags:
+    ldflags: &ldflags
       - -s -w -X main.version={{.Version}}
+  - id: linux
+    main: ./cmd/reel
+    binary: reel
+    env: *env
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: *flags
+    ldflags: *ldflags
 
+# The cask takes only the darwin archive: its xattr postflight is macOS-only,
+# and Linux installs with scripts/install.sh instead.
 archives:
   - id: darwin
     ids: [darwin]
     # No version in the name, so releases/latest/download/ always finds it.
-    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
-    formats: [tar.gz]
-    files:
+    name_template: &archive_name "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: &formats [tar.gz]
+    files: &files
       - README.md
       - scripts/build-ff.sh
+  - id: linux
+    ids: [linux]
+    name_template: *archive_name
+    formats: *formats
+    files: *files
 
 checksum:
   name_template: checksums.txt

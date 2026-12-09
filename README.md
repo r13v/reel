@@ -4,19 +4,23 @@ Single-binary Go tool for recording narrated 1080p60 PR walkthrough videos from 
 
 ## Requirements
 
-- macOS on Apple Silicon (`darwin/arm64`)
-- Installed Google Chrome 144+ (`/Applications/Google Chrome.app`)
+- macOS on Apple Silicon (`darwin/arm64`) or Linux (`linux/amd64`, `linux/arm64`)
+- Installed Google Chrome 144+ (override path on macOS or Linux with `REEL_CHROME_PATH`):
+  - macOS: `/Applications/Google Chrome.app`
+  - Linux: `google-chrome` or `google-chrome-stable` in `PATH`
+  - Minimal Linux environments need system fonts installed (for example `fonts-dejavu-core` or `fonts-liberation`) so cards and callouts render text clearly.
 - No external `ffmpeg`, `ffprobe`, Node, Python, or Playwright installation is required. `reel` embeds a stripped `ffmpeg` 8.0 binary built with static `libx264` via `go:embed`.
+- Optional local offline TTS: `say` (macOS built-in) or `espeak-ng` (Linux, `provider: espeak`).
 
 ## Installation
 
-### Homebrew (recommended)
+### Homebrew (macOS)
 
 ```bash
 brew install --cask r13v/apps/reel
 ```
 
-### One-line installer
+### One-line installer (macOS and Linux)
 
 ```bash
 curl -fsSL https://github.com/r13v/reel/releases/latest/download/install.sh | sh
@@ -26,11 +30,11 @@ By default, `install.sh` verifies the archive SHA-256 checksum and installs `ree
 
 ### From source
 
-Building from source requires Go 1.27+ and `nasm` (for `x264`):
+Building from source requires Go 1.27+ and `nasm` (for `x264`). On Linux, run `./scripts/build-ff.sh` inside a musl container such as `alpine:3.21` to produce a statically linked `ffmpeg`:
 
 ```bash
 ./scripts/build-ff.sh
-go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
 ```
 
 ## Updating
@@ -69,9 +73,11 @@ Outputs in `out/` (or `--out`):
 reel record examples/saved-views/scene.yaml
 ```
 
+`examples/saved-views/scene.yaml` uses macOS `say`; on Linux, change `voice.provider` to `espeak` or an API provider (`gemini`, `openai`, `elevenlabs`).
+
 ## Releases
 
-Pushing to `main` triggers `.github/workflows/release.yml`, which verifies the repository, bumps the patch tag (`v0.1.0`, `v0.1.1`, ...), publishes the GitHub release artifacts via GoReleaser, and updates the Homebrew Cask in `r13v/homebrew-apps`. Repository releases require the `HOMEBREW_TAP_TOKEN` GitHub Actions secret with push access to `r13v/homebrew-apps`.
+Pushing to `main` triggers `.github/workflows/release.yml`, which builds the embedded `ffmpeg` binaries for `darwin/arm64`, `linux/amd64`, and `linux/arm64`, verifies macOS and Linux, bumps the patch tag (`v0.1.0`, `v0.1.1`, ...), publishes the GitHub release artifacts via GoReleaser, and updates the Homebrew Cask in `r13v/homebrew-apps`. Repository releases require the `HOMEBREW_TAP_TOKEN` GitHub Actions secret with push access to `r13v/homebrew-apps`.
 
 ## License
 

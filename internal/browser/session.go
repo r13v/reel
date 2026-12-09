@@ -72,14 +72,17 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 				return nil, err
 			}
 		}
-		var err error
+		chromeBin, err := chromePath()
+		if err != nil {
+			return nil, err
+		}
 		unlock, err = AcquireProfileLock(profileDir)
 		if err != nil {
 			return nil, err
 		}
 
 		execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-			chromedp.ExecPath(ChromePath),
+			chromedp.ExecPath(chromeBin),
 			chromedp.UserDataDir(profileDir),
 			chromedp.WindowSize(ViewportWidth, ViewportHeight),
 			chromedp.Flag("hide-scrollbars", true),
@@ -288,6 +291,10 @@ func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 			return err
 		}
 	}
+	chromeBin, err := chromePath()
+	if err != nil {
+		return err
+	}
 	unlock, err := AcquireProfileLock(profileDir)
 	if err != nil {
 		return err
@@ -295,7 +302,7 @@ func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 	defer unlock()
 
 	execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(ChromePath),
+		chromedp.ExecPath(chromeBin),
 		chromedp.UserDataDir(profileDir),
 		chromedp.WindowSize(ViewportWidth, ViewportHeight),
 		chromedp.VisibleWindow,

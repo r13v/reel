@@ -2,10 +2,12 @@ package render
 
 import (
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,14 +196,8 @@ func TestRenderPipelineWithZoomOverlayChaptersAndCache(t *testing.T) {
 	overlayPNG := filepath.Join(dir, "overlay.png")
 	writeSolidPNG(t, overlayPNG, 1920, 1080, color.RGBA{0, 200, 100, 40})
 
-	synth, err := tts.NewSynthesizer(scene.Voice{Provider: "say"}, tts.Env{}, tts.WithCacheDir(filepath.Join(dir, "tts-cache")))
-	if err != nil {
-		t.Fatalf("NewSynthesizer failed: %v", err)
-	}
-	spoken, err := synth.Synthesize(context.Background(), "Filter to open tasks.")
-	if err != nil {
-		t.Fatalf("say Synthesize failed: %v", err)
-	}
+	wavPath := filepath.Join(dir, "spoken.wav")
+	audioDur := writeToneWAV(t, wavPath, 800*time.Millisecond)
 
 	inputs := []BeatInput{
 		{
@@ -216,11 +212,11 @@ func TestRenderPipelineWithZoomOverlayChaptersAndCache(t *testing.T) {
 		{
 			Index:         1,
 			Beat:          scene.Beat{Say: "Filter to open tasks.", Chapter: "Filter", Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#count"}, Scale: 1.6}}},
-			AudioPath:     spoken.CachePath,
-			AudioDuration: spoken.PCM.Duration(),
+			AudioPath:     wavPath,
+			AudioDuration: audioDur,
 			Capture: browser.BeatCapture{
 				Index:          1,
-				ActualDuration: spoken.PCM.Duration(),
+				ActualDuration: audioDur,
 				Frames: []browser.Frame{
 					{Path: frame1, Timestamp: 0},
 					{Path: frame2, Timestamp: 0.4},
@@ -272,4 +268,24 @@ func TestRenderPipelineWithZoomOverlayChaptersAndCache(t *testing.T) {
 	if res2.CachedBeats != 2 {
 		t.Fatalf("expected 2 cached beats on second run, got %d", res2.CachedBeats)
 	}
+}
+
+func writeToneWAV(t *testing.T, path string, dur time.Duration) time.Duration {
+	t.Helper()
+	const sampleRate = 24000
+	n := int(dur.Seconds() * sampleRate)
+	data := make([]byte, n*2)
+	for i := range n {
+		sample := int16(12000 * math.Sin(2*math.Pi*440*float64(i)/sampleRate))
+		binary.LittleEndian.PutUint16(data[i*2:], uint16(sample))
+	}
+	pcm := tts.PCM{SampleRate: sampleRate, Channels: 1, Data: data}
+	raw, err := tts.EncodeWAV(pcm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return pcm.Duration()
 }

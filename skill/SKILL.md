@@ -32,8 +32,8 @@ The parser rejects unknown YAML fields (`KnownFields(true)`).
 title: Saved Views Demo                    # optional title for transcript
 url: http://localhost:3000/tasks           # http://, https://, file:///..., or relative file:app.html
 voice:
-  provider: gemini                         # gemini | elevenlabs | openai | say
-  voice: Kore                              # voice name/ID (optional for say)
+  provider: gemini                         # gemini | elevenlabs | openai | say | espeak
+  voice: Kore                              # voice name/ID (optional for say and espeak)
   model: gemini-3.8-flash-tts              # or set via env var (never hardcoded)
   style: "calm, friendly"                  # optional speaking style / instructions
   # baseUrl: http://127.0.0.1:8880/v1      # optional, openai provider only (e.g. local Kokoro)
@@ -139,11 +139,12 @@ Set API keys and model IDs in the process environment or in a `.env` file (never
 | Provider | API Key Env | Model Source (`voice.model` or env) | Notes |
 |---|---|---|---|
 | `say` | none | none | macOS built-in voice, free local dry runs |
+| `espeak` | none | none | Linux/local offline voice via `espeak-ng` in `PATH` |
 | `gemini` | `GEMINI_API_KEY` | `GEMINI_TTS_MODEL` | Requires `voice.voice` (e.g. `Kore`); supports `style` |
 | `elevenlabs` | `ELEVENLABS_API_KEY` | `ELEVENLABS_MODEL` | Requires `voice.voice` (voice ID) |
 | `openai` | `OPENAI_API_KEY` | `OPENAI_TTS_MODEL` | Set `voice.baseUrl` for local servers (e.g. Kokoro); API key optional with custom `baseUrl` |
 
-`reel` caches synthesized audio and rendered beat clips by content hash under `~/Library/Caches/reel/`. Re-running `reel record` rebuilds only changed beats.
+`reel` caches synthesized audio and rendered beat clips by content hash under `~/Library/Caches/reel/` (macOS) or `~/.cache/reel/` (Linux). Re-running `reel record` rebuilds only changed beats.
 
 ### Voices by Provider
 
@@ -151,6 +152,7 @@ Set API keys and model IDs in the process environment or in a `.env` file (never
 - `openai`: `alloy`, `ash`, `coral`, `echo`, `fable`, `nova`, `onyx`, `sage`, `shimmer` (or server-specific voices when using a custom `baseUrl` such as Kokoro).
 - `elevenlabs`: set `voice` to a voice ID from your account and pair it with a multilingual model (for example `eleven_multilingual_v2`).
 - `say`: macOS system voices; list installed voices with `say -v '?'` (omit `voice` to use the system default).
+- `espeak`: `espeak-ng` voices (for example `en`, `ru`); list installed voices with `espeak-ng --voices` (omit `voice` to use the default).
 
 ## Pacing, Camera & Review Rules
 

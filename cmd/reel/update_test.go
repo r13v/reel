@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -228,6 +229,8 @@ func TestInstallScriptEndToEnd(t *testing.T) {
 		checksumLine string
 	)
 
+	archiveName := fmt.Sprintf("reel_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+
 	setRelease := func(ver string, corruptChecksum bool) {
 		bin := fmt.Sprintf("#!/bin/sh\necho %s\n", ver)
 		tarball := makeTarGz(t, map[string][]byte{"reel": []byte(bin)})
@@ -238,7 +241,7 @@ func TestInstallScriptEndToEnd(t *testing.T) {
 		}
 		mu.Lock()
 		archiveBytes = tarball
-		checksumLine = fmt.Sprintf("%s  reel_darwin_arm64.tar.gz\n", hexSum)
+		checksumLine = fmt.Sprintf("%s  %s\n", hexSum, archiveName)
 		mu.Unlock()
 	}
 
@@ -250,7 +253,7 @@ func TestInstallScriptEndToEnd(t *testing.T) {
 		switch r.URL.Path {
 		case "/checksums.txt":
 			_, _ = w.Write([]byte(cs))
-		case "/reel_darwin_arm64.tar.gz":
+		case "/" + archiveName:
 			_, _ = w.Write(ab)
 		default:
 			http.NotFound(w, r)

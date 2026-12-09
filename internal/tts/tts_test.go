@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,6 +28,12 @@ func makeTestPCM(samples int) []byte {
 }
 
 func TestSayProviderAndCache(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		if _, err := NewSynthesizer(scene.Voice{Provider: "say"}, Env{}, WithCacheDir(t.TempDir())); err == nil || !strings.Contains(err.Error(), "macOS-only") {
+			t.Fatalf("expected macOS-only error on %s, got %v", runtime.GOOS, err)
+		}
+		return
+	}
 	cacheDir := t.TempDir()
 	s, err := NewSynthesizer(scene.Voice{Provider: "say"}, Env{}, WithCacheDir(cacheDir))
 	if err != nil {
@@ -65,6 +73,80 @@ func TestSayProviderAndCache(t *testing.T) {
 	if len(res2.PCM.Data) != len(res1.PCM.Data) {
 		t.Fatalf("cached PCM length mismatch: %d vs %d", len(res2.PCM.Data), len(res1.PCM.Data))
 	}
+}
+
+func TestEspeakProviderAndCache(t *testing.T) {
+	t.Run("missing binary fails fast", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if _, err := NewSynthesizer(scene.Voice{Provider: "espeak"}, Env{}, WithCacheDir(t.TempDir())); err == nil || !strings.Contains(err.Error(), "espeak-ng") {
+			t.Fatalf("expected missing espeak-ng error, got %v", err)
+		}
+	})
+
+	t.Run("stubbed espeak-ng synthesizes and caches", func(t *testing.T) {
+		binDir := t.TempDir()
+		fixtureWAV := filepath.Join(binDir, "fixture.wav")
+		rawWAV, err := EncodeWAV(PCM{SampleRate: 22050, Channels: 1, Data: makeTestPCM(4410)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fixtureWAV, rawWAV, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Stub script verifies -f, -w, and -v flags and copies the valid WAV fixture.
+		stubScript := `#!/bin/sh
+set -eu
+in_file=""
+out_file=""
+voice=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -f) in_file="$2"; shift 2 ;;
+    -w) out_file="$2"; shift 2 ;;
+    -v) voice="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -s "$in_file" ] || exit 2
+[ "$voice" = "ru" ] || exit 3
+cp "` + fixtureWAV + `" "$out_file"
+`
+		stubPath := filepath.Join(binDir, "espeak-ng")
+		if err := os.WriteFile(stubPath, []byte(stubScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", binDir+":/usr/bin:/bin")
+
+		s, err := NewSynthesizer(scene.Voice{Provider: "espeak", Voice: "ru"}, Env{}, WithCacheDir(t.TempDir()))
+		if err != nil {
+			t.Fatalf("NewSynthesizer(espeak) failed: %v", err)
+		}
+		res1, err := s.Synthesize(context.Background(), "Привет из reel.")
+		if err != nil {
+			t.Fatalf("espeak Synthesize failed: %v", err)
+		}
+		if res1.Cached || res1.PCM.SampleRate != 22050 || res1.PCM.Duration() != 200*time.Millisecond {
+			t.Fatalf("unexpected espeak result: cached=%v rate=%d dur=%v", res1.Cached, res1.PCM.SampleRate, res1.PCM.Duration())
+		}
+		res2, err := s.Synthesize(context.Background(), "Привет из reel.")
+		if err != nil || !res2.Cached {
+			t.Fatalf("expected espeak cache hit, got cached=%v err=%v", res2.Cached, err)
+		}
+	})
+
+	if _, err := exec.LookPath("espeak-ng"); err != nil {
+		return
+	}
+	t.Run("real espeak-ng binary", func(t *testing.T) {
+		s, err := NewSynthesizer(scene.Voice{Provider: "espeak"}, Env{}, WithCacheDir(t.TempDir()))
+		if err != nil {
+			t.Fatalf("NewSynthesizer(espeak) failed: %v", err)
+		}
+		res, err := s.Synthesize(context.Background(), "Filter to open tasks.")
+		if err != nil || res.PCM.Duration() < 200*time.Millisecond {
+			t.Fatalf("unexpected real espeak result: dur=%v err=%v", res.PCM.Duration(), err)
+		}
+	})
 }
 
 type providerFunc func(context.Context, Request) (PCM, error)

@@ -145,7 +145,7 @@ func TestRelativeFileURLResolution(t *testing.T) {
 	dir := t.TempDir()
 	scenePath := writeTempFile(t, dir, "scene.yaml", `
 url: file:app.html
-voice: {provider: say}
+voice: {provider: espeak}
 beats:
   - say: Hello
 `)

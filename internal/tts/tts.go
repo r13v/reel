@@ -11,7 +11,9 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -131,7 +133,16 @@ func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, err
 	var err error
 	switch cfg.Provider {
 	case "say":
+		if runtime.GOOS != "darwin" {
+			return nil, errors.New("say TTS provider is macOS-only (on Linux use espeak, gemini, openai, or elevenlabs)")
+		}
 		s.provider = &sayProvider{}
+	case "espeak":
+		bin, lookErr := exec.LookPath("espeak-ng")
+		if lookErr != nil {
+			return nil, fmt.Errorf("espeak TTS requires espeak-ng in PATH: %w", lookErr)
+		}
+		s.provider = &espeakProvider{bin: bin}
 	case "gemini":
 		err = initGeminiSynthesizer(s, env, sc.endpoint, httpClient)
 	case "elevenlabs":

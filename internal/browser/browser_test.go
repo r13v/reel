@@ -32,6 +32,31 @@ func TestCheckChromeAndVersionParsing(t *testing.T) {
 	if _, err := parseChromeMajor("not a version"); err == nil {
 		t.Fatal("expected error for malformed version")
 	}
+
+	if !supportedPlatform("darwin", "arm64") || !supportedPlatform("linux", "amd64") || !supportedPlatform("linux", "arm64") {
+		t.Fatal("expected darwin/arm64, linux/amd64, linux/arm64 to be supported")
+	}
+	if supportedPlatform("windows", "amd64") || supportedPlatform("darwin", "amd64") {
+		t.Fatal("expected unsupported platforms to return false")
+	}
+
+	if p := attachPortFile("/tmp/home"); !strings.HasSuffix(p, "DevToolsActivePort") {
+		t.Fatalf("unexpected attachPortFile: %q", p)
+	}
+
+	t.Setenv("REEL_CHROME_PATH", "/nonexistent/reel-chrome")
+	if _, err := chromePath(); err == nil {
+		t.Fatal("expected missing REEL_CHROME_PATH to fail")
+	}
+
+	fakeChrome := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(fakeChrome, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REEL_CHROME_PATH", fakeChrome)
+	if got, err := chromePath(); err != nil || got != fakeChrome {
+		t.Fatalf("chromePath() with REEL_CHROME_PATH = %q, %v; want %q", got, err, fakeChrome)
+	}
 }
 
 func TestProfileLockAndAttachURL(t *testing.T) {

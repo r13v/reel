@@ -4,14 +4,29 @@ set -eu
 fail() { printf 'reel install: %s\n' "$*" >&2; exit 1; }
 
 case "$(uname -s)" in
-  Darwin) os=darwin ;;
-  *) fail 'macOS (darwin/arm64) is required' ;;
+  Darwin)
+    os=darwin
+    case "$(uname -m)" in
+      arm64|aarch64) arch=arm64 ;;
+      *) fail "unsupported macOS architecture $(uname -m) (reel supports darwin/arm64)" ;;
+    esac
+    sha_tool=shasum
+    sha256() { shasum -a 256 "$1"; }
+    ;;
+  Linux)
+    os=linux
+    case "$(uname -m)" in
+      x86_64|amd64) arch=amd64 ;;
+      arm64|aarch64) arch=arm64 ;;
+      *) fail "unsupported Linux architecture $(uname -m) (reel supports linux/amd64 and linux/arm64)" ;;
+    esac
+    sha_tool=sha256sum
+    sha256() { sha256sum "$1"; }
+    ;;
+  *) fail 'macOS (arm64) or Linux (amd64/arm64) is required' ;;
 esac
-case "$(uname -m)" in
-  arm64|aarch64) arch=arm64 ;;
-  *) fail "unsupported architecture $(uname -m) (reel v1 supports darwin/arm64 only)" ;;
-esac
-for tool in curl tar awk install mktemp shasum; do
+
+for tool in curl tar awk install mktemp "$sha_tool"; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required"
 done
 [ -n "${REEL_INSTALL_DIR:-}" ] || [ -n "${HOME:-}" ] || fail 'HOME is required'
@@ -35,7 +50,7 @@ case "$expected" in
   ''|*[!0-9a-fA-F]*) fail 'invalid archive checksum' ;;
 esac
 [ "${#expected}" -eq 64 ] || fail 'invalid archive checksum'
-actual="$(shasum -a 256 "$tmp/$archive" | awk '{ print $1 }')"
+actual="$(sha256 "$tmp/$archive" | awk '{ print $1 }')"
 [ "$actual" = "$expected" ] || fail 'archive checksum mismatch'
 
 tar -xzf "$tmp/$archive" -C "$tmp"

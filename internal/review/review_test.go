@@ -2,13 +2,16 @@ package review
 
 import (
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/r13v/reel/internal/render"
 	"github.com/r13v/reel/internal/scene"
@@ -55,21 +58,15 @@ func TestGenerateReportAndContactSheet(t *testing.T) {
 	slidePath := filepath.Join(dir, "slide.png")
 	writeTestSlidePNG(t, slidePath)
 
-	synth, err := tts.NewSynthesizer(scene.Voice{Provider: "say"}, tts.Env{}, tts.WithCacheDir(filepath.Join(dir, "tts")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	spoken, err := synth.Synthesize(context.Background(), "Review report verification test.")
-	if err != nil {
-		t.Fatal(err)
-	}
+	wavPath := filepath.Join(dir, "tone.wav")
+	audioDur := writeToneWAV(t, wavPath, 900*time.Millisecond)
 
 	inputs := []render.BeatInput{
 		{
 			Index:         0,
 			Beat:          scene.Beat{Card: &scene.Card{Kind: "title", Title: "Review Test"}, Say: "Review report verification test.", Chapter: "Intro"},
-			AudioPath:     spoken.CachePath,
-			AudioDuration: spoken.PCM.Duration(),
+			AudioPath:     wavPath,
+			AudioDuration: audioDur,
 			SlidePath:     slidePath,
 		},
 	}
@@ -122,4 +119,24 @@ func assertReviewOutputs(t *testing.T, rep *Report, reviewDir string) {
 	if !strings.Contains(md, "Loudness (target loudnorm I=-16 LUFS)") || !strings.Contains(md, "Static Segments (> 4s)") {
 		t.Fatalf("report.md missing expected sections:\n%s", md)
 	}
+}
+
+func writeToneWAV(t *testing.T, path string, dur time.Duration) time.Duration {
+	t.Helper()
+	const sampleRate = 24000
+	n := int(dur.Seconds() * sampleRate)
+	data := make([]byte, n*2)
+	for i := range n {
+		sample := int16(12000 * math.Sin(2*math.Pi*440*float64(i)/sampleRate))
+		binary.LittleEndian.PutUint16(data[i*2:], uint16(sample))
+	}
+	pcm := tts.PCM{SampleRate: sampleRate, Channels: 1, Data: data}
+	raw, err := tts.EncodeWAV(pcm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return pcm.Duration()
 }

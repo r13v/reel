@@ -1,7 +1,7 @@
 /reel
 /out/
 /ffbuild/
-internal/ff/bin/ffmpeg
+internal/ff/bin/ffmpeg*
 .env
 .env.*
 .DS_Store

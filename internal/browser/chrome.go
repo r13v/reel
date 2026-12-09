@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	ChromePath     = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 	MinChromeMajor = 144
 	ViewportWidth  = 1920
 	ViewportHeight = 1080
@@ -23,15 +22,38 @@ const (
 
 var chromeVersionRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)\.(\d+)`)
 
-// CheckChrome verifies platform (darwin-arm64) and installed Google Chrome >= 144.
+func supportedPlatform(goos, goarch string) bool {
+	switch goos {
+	case "darwin":
+		return goarch == "arm64"
+	case "linux":
+		return goarch == "amd64" || goarch == "arm64"
+	default:
+		return false
+	}
+}
+
+func chromePath() (string, error) {
+	if custom := os.Getenv("REEL_CHROME_PATH"); custom != "" {
+		//nolint:gosec // G703: REEL_CHROME_PATH is an explicit user-configured Chrome binary path
+		if _, err := os.Stat(custom); err != nil {
+			return "", fmt.Errorf("REEL_CHROME_PATH %q not accessible: %w", custom, err)
+		}
+		return custom, nil
+	}
+	return defaultChromePath()
+}
+
+// CheckChrome verifies the platform and installed Google Chrome >= 144.
 func CheckChrome(ctx context.Context) (string, error) {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return "", fmt.Errorf("reel v1 supports darwin/arm64 only (running %s/%s)", runtime.GOOS, runtime.GOARCH)
+	if !supportedPlatform(runtime.GOOS, runtime.GOARCH) {
+		return "", fmt.Errorf("reel supports darwin/arm64, linux/amd64, and linux/arm64 (running %s/%s)", runtime.GOOS, runtime.GOARCH)
 	}
-	if _, err := os.Stat(ChromePath); err != nil {
-		return "", fmt.Errorf("google chrome not found at %s (install Google Chrome %d+): %w", ChromePath, MinChromeMajor, err)
+	bin, err := chromePath()
+	if err != nil {
+		return "", err
 	}
-	out, err := exec.CommandContext(ctx, ChromePath, "--version").CombinedOutput()
+	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("failed to check Chrome version: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -69,8 +91,7 @@ func ReadAttachURL() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve home directory: %w", err)
 	}
-	portFile := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "DevToolsActivePort")
-	return readAttachURLFrom(portFile)
+	return readAttachURLFrom(attachPortFile(home))
 }
 
 func readAttachURLFrom(portFile string) (string, error) {
@@ -93,7 +114,7 @@ func AcquireProfileLock(profileDir string) (func(), error) {
 		return nil, fmt.Errorf("create profile directory %s: %w", profileDir, err)
 	}
 
-	// Check Chrome's SingletonLock symlink (points to "<hostname>-<pid>" on macOS).
+	// Check Chrome's SingletonLock symlink (points to "<hostname>-<pid>" on macOS/Linux).
 	singletonPath := filepath.Join(profileDir, "SingletonLock")
 	if target, err := os.Readlink(singletonPath); err == nil {
 		if pid, ok := parseSingletonPID(target); ok && processAlive(pid) {

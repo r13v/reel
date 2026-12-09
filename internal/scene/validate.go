@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	validProviders = []string{"gemini", "elevenlabs", "openai", "say"}
+	validProviders = []string{"gemini", "elevenlabs", "openai", "say", "espeak"}
 	validCardKinds = []string{"title", "section", "end"}
 	validPositions = []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"}
 )
@@ -101,7 +101,7 @@ func validateVoice(v Voice, required bool) error {
 			return fmt.Errorf("baseUrl: %w", err)
 		}
 	}
-	if required && v.Provider != "say" && strings.TrimSpace(v.Voice) == "" {
+	if required && v.Provider != "say" && v.Provider != "espeak" && strings.TrimSpace(v.Voice) == "" {
 		return fmt.Errorf("voice is required for provider %q", v.Provider)
 	}
 	return nil

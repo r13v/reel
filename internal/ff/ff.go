@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -13,9 +12,6 @@ import (
 	"strings"
 	"sync"
 )
-
-//go:embed bin/ffmpeg
-var ffmpegBin []byte
 
 var (
 	extractOnce sync.Once
