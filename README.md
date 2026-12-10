@@ -1,16 +1,31 @@
 # reel
 
+**Record narrated 1080p60 walkthrough videos of any web app from one YAML file.**
+
+Your coding agent writes the scene. `reel` drives real Chrome, synthesizes voiceover, adds a smooth cursor, click rings, key HUD, camera zoom, chapters, subtitles, and an automated review report — from a single Go binary with embedded `ffmpeg`.
+
 [![Release](https://github.com/r13v/reel/actions/workflows/release.yml/badge.svg)](https://github.com/r13v/reel/actions/workflows/release.yml)
 [![Latest Release](https://img.shields.io/github/v/release/r13v/reel)](https://github.com/r13v/reel/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](#license)
 
-Single-binary Go CLI for recording narrated 1080p60 walkthrough videos of web apps from a declarative YAML scene: PR reviews, product demos, release notes, bug reports, and tutorials. Uses your installed Google Chrome or Chromium (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
-
 **[Website & Live Demo](https://r13v.github.io/reel/)** · **[Agent Setup Guide](https://raw.githubusercontent.com/r13v/reel/main/references/setup.md)** · **[Releases](https://github.com/r13v/reel/releases/latest)**
 
-## Start here: copy this to your agent
+https://github.com/user-attachments/assets/66edd9da-83fa-4f87-962f-b078b4245f1f
 
-Paste this prompt into Claude Code, Codex, Cursor, or any coding agent in your repository:
+*Recorded by `reel` itself with Gemini 3.8 Flash TTS (`Kore`) — 12.87s, 1080p60, `-16.0 LUFS`, 4 MP4 chapters, SRT/VTT ([watch with subtitles](https://r13v.github.io/reel/#demo)).*
+
+## Why reel?
+
+- **Reproducible, not one-take:** UI changed or wording off? Edit one YAML line and re-run `reel record` — content-hash caches for TTS and per-beat renders rebuild only what changed. No Loom retakes.
+- **Built for coding agents:** `reel skill` prints the full scene schema, strict semantic locators (`role`+`name`, `testid`, `label`, `text`) fail fast with candidates, and every run outputs `out/review/` (`report.md`, contact sheet `sheet.png`, loudness & `>4s` freeze checks) so your agent verifies the video before handing it to you.
+- **Real Chrome, real polish:** Live 1920×1080@60 capture (`~/.reel/chrome` or `--attach`), smooth cursor, click ripple ring, keystroke HUD, `hide` selectors, render-time camera `zoom`/`highlight`/`dim`, callouts, title/section/end cards, and syntax-highlighted `git diff` slides.
+- **Zero media toolchain:** Single Go binary with embedded `ffmpeg` — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright.
+
+## Start in 30 seconds
+
+### Paste this to your coding agent
+
+Works in Claude Code, Codex, Cursor, or any terminal agent. API keys are never pasted into chat.
 
 ```text
 Record a narrated walkthrough video using reel.
@@ -18,84 +33,121 @@ Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and fo
 What to show:
 ```
 
-## What you get
+Good things to put after `What to show:`:
+- *PR walkthrough:* `"Walk through my current branch diff and demo the new Saved Views filter on http://localhost:3000"`
+- *Product / release demo:* `"Record a 30s demo of the onboarding flow on https://staging.example.com for release notes"`
+- *Bug report:* `"Reproduce the checkout timeout on http://localhost:3000/cart and highlight the error banner"`
 
-| Show the real app | Explain the code | Review-ready outputs |
-|---|---|---|
-| Live 1920×1080@60 capture in Chrome (`~/.reel/chrome` or `--attach`) | Title, section, end cards, and syntax-highlighted `git diff` slides | `video.mp4` (H.264 + AAC, BT.709, SAR 1:1, `-16 LUFS`, MP4 chapters) |
-| Smooth cursor, click ripple ring, keystroke HUD, `hide` selectors | Render-time camera `zoom`, `highlight`, `dim`, and callouts | Separate `video.srt`, `video.vtt`, and chaptered `transcript.md` |
-| Strict semantic locators (`role`+`name`, `testid`, `label`, `text`) | Content-hash cache for TTS audio and per-beat video renders | `out/review/report.md`, `report.json`, `sheet.png`, and beat frames |
+### Or install directly
 
-```mermaid
-flowchart LR
-    A[Explore change] --> B[Write YAML]
-    B --> C[Synthesize voice]
-    C --> D[Capture 1080p60]
-    D --> E[Render & review]
-```
-
-## Choose your voice
-
-| Provider | Quality / use case | Credentials & default model |
-|---|---|---|
-| `gemini` | Recommended multilingual narration (e.g. `gemini-3.8-flash-tts`), free tier at [AI Studio](https://aistudio.google.com/apikey) | `reel config set gemini` or `GEMINI_API_KEY` + `GEMINI_TTS_MODEL` |
-| `openai` | OpenAI TTS (`gpt-4o-mini-tts`) or local OpenAI-compatible servers (e.g. Kokoro via `base_url`) | `reel config set openai` or `OPENAI_API_KEY` / `OPENAI_BASE_URL` + `OPENAI_TTS_MODEL` |
-| `elevenlabs` | ElevenLabs voices (`eleven_multilingual_v2` + account voice ID) | `reel config set elevenlabs` or `ELEVENLABS_API_KEY` + `ELEVENLABS_MODEL` |
-| `say` | Free local offline dry runs on macOS | Built-in `/usr/bin/say` (no key) |
-| `espeak` | Free local offline dry runs on Linux | `espeak-ng` in `PATH` (no key) |
-
-`reel` does not hardcode TTS model IDs. Set a model in `voice.model`, via `reel config set <provider>`, or via its environment variable.
-
-## Requirements
-
-- macOS on Apple Silicon (`darwin/arm64`) or Linux (`linux/amd64`, `linux/arm64`)
-- Installed Google Chrome 144+, or Chromium 144+ on Linux (override path on macOS or Linux with `REEL_CHROME_PATH`):
-  - macOS: `/Applications/Google Chrome.app`
-  - Linux: the first of `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` in `PATH`
-  - Minimal Linux environments need system fonts installed (for example `fonts-dejavu-core` or `fonts-liberation`) so cards and callouts render text clearly.
-
-## Installation
-
-### Homebrew (macOS)
+**Homebrew (macOS Apple Silicon):**
 
 ```bash
 brew install --cask r13v/apps/reel
 ```
 
-### One-line installer (macOS and Linux)
+**macOS & Linux (one-line installer):**
 
 ```bash
 curl -fsSL https://github.com/r13v/reel/releases/latest/download/install.sh | sh
 ```
 
-By default, `install.sh` verifies the archive SHA-256 checksum and installs `reel` into `~/.local/bin`. Set `REEL_INSTALL_DIR` to install into another directory.
+Verifies the archive SHA-256 checksum and installs `reel` into `~/.local/bin` (override with `REEL_INSTALL_DIR`). Update anytime with `reel update`.
 
-### From source
+> **Requirements:** macOS (`darwin/arm64`) or Linux (`linux/amd64`, `linux/arm64`) + Google Chrome 144+ (or Chromium 144+ on Linux; override path with `REEL_CHROME_PATH`). Minimal Linux environments need system fonts such as `fonts-dejavu-core` or `fonts-liberation`.
 
-Building from source requires Go 1.27+ and `nasm` (for `x264`). On Linux, run `./scripts/build-ff.sh` inside a musl container such as `alpine:3.21` to produce a statically linked `ffmpeg`:
+## What a scene looks like
 
-```bash
-./scripts/build-ff.sh
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
+One short YAML file drives the browser, narration, camera, callouts, chapters, subtitles, and transcript:
+
+```yaml
+title: Saved Views Demo
+url: http://localhost:3000/tasks
+voice:
+  provider: gemini
+  voice: Kore
+  model: gemini-3.8-flash-tts
+beats:
+  - card: { kind: title, title: Saved Views }
+    chapter: Intro
+    duration: 1.8s
+  - chapter: Filter
+    say: Filter down to open tasks with a single click.
+    do:
+      - click: { role: button, name: Open only }
+      - wait: { text: "3 tasks · Open only" }
+    camera:
+      zoom: { css: "#count", scale: 1.6 }
+      highlight: { css: "#count" }
+  - chapter: Save view
+    say: Now save this view so the team can jump straight back to it.
+    do:
+      - click: { role: button, name: Save view }
+      - type: { into: { label: View name }, text: Open work }
+      - key: Enter
+      - expect: { text: Open work }
+    callout:
+      text: Saved view badge appears in the toolbar
+      target: { text: Open work }
 ```
 
-## Setup & status
-
-Check Chrome, embedded `ffmpeg`, profile lock state, config permissions, and all five TTS providers:
+Try the bundled example locally (uses macOS `say`; on Linux, switch `voice.provider` to `espeak` or an API provider):
 
 ```bash
-reel status
+reel record examples/saved-views/scene.yaml
 ```
 
-Configure a cloud or local API provider interactively in your terminal (keys are read silently without echo and saved with mode `0600` in `~/.reel/config.yaml`):
+<details>
+<summary>What <code>reel record</code> outputs (MP4, subtitles, transcript &amp; automated review)</summary>
+
+```text
+$ reel record saved-views.yaml
+[tts] 3/3 beats ready (3 cached)
+[capture] recording 5 beats...
+[render] encoding video.mp4, subtitles, and transcript...
+[render] done (0/5 beat clips cached)
+[review] analyzing out/video.mp4...
+video:      out/video.mp4 (12.87s, 1920x1080, SAR 1:1, avc1+mp4a, bt709=true, 4 chapters)
+loudness:   I=-16.02 LUFS (target -16.0), TP=-4.21 dBTP, LRA=6.40 LU
+freezes>4s: 0
+subtitles:  out/video.srt, out/video.vtt
+transcript: out/transcript.md
+review:     out/review/report.md (sheet: out/review/sheet.png)
+```
+
+</details>
+
+## Voices
+
+| Provider | Quality / use case | Setup & model |
+|---|---|---|
+| `gemini` | **Recommended** multilingual narration (e.g. `gemini-3.8-flash-tts`), free tier at [AI Studio](https://aistudio.google.com/apikey) | `reel config set gemini` or `GEMINI_API_KEY` + `GEMINI_TTS_MODEL` |
+| `openai` | OpenAI TTS (`gpt-4o-mini-tts`) or local OpenAI-compatible servers (e.g. Kokoro via `base_url`) | `reel config set openai` or `OPENAI_API_KEY` / `OPENAI_BASE_URL` + `OPENAI_TTS_MODEL` |
+| `elevenlabs` | ElevenLabs voices (`eleven_multilingual_v2` + account voice ID) | `reel config set elevenlabs` or `ELEVENLABS_API_KEY` + `ELEVENLABS_MODEL` |
+| `say` | Free local offline dry runs on macOS | Built-in `/usr/bin/say` (no key) |
+| `espeak` | Free local offline dry runs on Linux | `espeak-ng` in `PATH` (no key) |
+
+`reel config set <provider>` runs interactively in your terminal, reads keys silently without echo, and writes `~/.reel/config.yaml` with mode `0600`. `reel` never hardcodes TTS model IDs — set them in `voice.model`, via `reel config set`, or via environment variables (`env > .env > ~/.reel/config.yaml`, override path with `REEL_CONFIG_PATH`).
+
+## Reference
+
+<details>
+<summary>CLI commands, configuration &amp; theming</summary>
 
 ```bash
-reel config set gemini
-reel config set openai
-reel config set elevenlabs
+reel                                    # short help
+reel --version                          # print version
+reel status                             # check Chrome, ffmpeg, profile, config, theme, and TTS
+reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
+reel update                             # update reel (Homebrew Cask or install.sh)
+reel skill                              # print full LLM-agent guide (SKILL.md)
+reel browser [url]                      # open ~/.reel/chrome visibly for login/setup
+reel preview [--attach] <scene.yaml>    # visible browser preview without TTS or recording
+reel record [--attach] [--out <dir>] <scene.yaml>
+                                        # TTS -> capture -> render -> out/review/
 ```
 
-Update non-secret defaults, customize default colors, or remove a provider:
+Configuration examples:
 
 ```bash
 reel config set gemini --model gemini-3.8-flash-tts
@@ -106,43 +158,19 @@ reel config unset gemini
 reel config path
 ```
 
-Configuration precedence: process environment > local `.env` > `~/.reel/config.yaml` (override config path with `REEL_CONFIG_PATH`).
+</details>
 
-## Updating
+<details>
+<summary>Building from source</summary>
 
-```bash
-reel update
-```
-
-- When installed through Homebrew Cask, `reel update` runs `brew upgrade --cask r13v/apps/reel`.
-- When installed through `install.sh`, `reel update` downloads and runs the latest `install.sh` against the current binary's directory.
-
-## CLI
+Requires Go 1.27+ and `nasm` (for `x264`). On Linux, run `./scripts/build-ff.sh` inside a musl container such as `alpine:3.21` to produce a statically linked `ffmpeg`:
 
 ```bash
-reel                                    # short help
-reel --version                          # print version
-reel status                             # check Chrome, ffmpeg, profile, config, theme, and TTS
-reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
-reel update                             # update reel to the latest release
-reel skill                              # print full LLM-agent guide (SKILL.md)
-reel browser [url]                      # open ~/.reel/chrome visibly for login/setup
-reel preview [--attach] <scene.yaml>    # visible browser preview without TTS or recording
-reel record [--attach] [--out <dir>] <scene.yaml>
-                                        # TTS -> capture -> render -> out/review/
+./scripts/build-ff.sh
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
 ```
 
-## Example
-
-```bash
-reel record examples/saved-views/scene.yaml
-```
-
-`examples/saved-views/scene.yaml` uses macOS `say`; on Linux, change `voice.provider` to `espeak` or an API provider (`gemini`, `openai`, `elevenlabs`).
-
-## Releases
-
-Pushing to `main` triggers `.github/workflows/release.yml`, which builds the embedded `ffmpeg` binaries for `darwin/arm64`, `linux/amd64`, and `linux/arm64`, verifies macOS and Linux, bumps the patch tag (`v0.1.0`, `v0.1.1`, ...), publishes the GitHub release artifacts via GoReleaser, and updates the Homebrew Cask in `r13v/homebrew-apps`. Repository releases require the `HOMEBREW_TAP_TOKEN` GitHub Actions secret with push access to `r13v/homebrew-apps`.
+</details>
 
 ## License
 
