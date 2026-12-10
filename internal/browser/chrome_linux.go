@@ -10,12 +10,12 @@ import (
 )
 
 func defaultChromePath() (string, error) {
-	for _, name := range []string{"google-chrome", "google-chrome-stable"} {
+	for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("google chrome not found in PATH (install google-chrome %d+ or set REEL_CHROME_PATH)", MinChromeMajor)
+	return "", fmt.Errorf("neither Google Chrome nor Chromium found in PATH (install google-chrome or chromium %d+, or set REEL_CHROME_PATH)", MinChromeMajor)
 }
 
 func attachPortFile(home string) string {

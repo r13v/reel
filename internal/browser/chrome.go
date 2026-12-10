@@ -33,7 +33,7 @@ func supportedPlatform(goos, goarch string) bool {
 	}
 }
 
-// ChromePath returns the resolved Google Chrome binary path.
+// ChromePath returns the resolved Chrome or Chromium binary path.
 func ChromePath() (string, error) {
 	return chromePath()
 }
@@ -76,7 +76,7 @@ func chromePath() (string, error) {
 	return defaultChromePath()
 }
 
-// CheckChrome verifies the platform and installed Google Chrome >= 144.
+// CheckChrome verifies the platform and installed Chrome or Chromium >= 144.
 func CheckChrome(ctx context.Context) (string, error) {
 	if !supportedPlatform(runtime.GOOS, runtime.GOARCH) {
 		return "", fmt.Errorf("reel supports darwin/arm64, linux/amd64, and linux/arm64 (running %s/%s)", runtime.GOOS, runtime.GOARCH)
@@ -95,7 +95,7 @@ func CheckChrome(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unrecognized Chrome version %q: %w", ver, err)
 	}
 	if major < MinChromeMajor {
-		return "", fmt.Errorf("google chrome %d+ is required (found %s)", MinChromeMajor, ver)
+		return "", fmt.Errorf("chrome or chromium %d+ is required (found %s)", MinChromeMajor, ver)
 	}
 	return ver, nil
 }
