@@ -1,4 +1,4 @@
-# reel — Agent Guide for Recording PR Walkthrough Videos
+# reel — Agent Guide for Recording Walkthrough Videos
 
 `reel` records narrated 1080p60 MP4 walkthrough videos from a single declarative YAML scene file using installed Google Chrome or Chromium (144+) and an embedded ffmpeg binary.
 
@@ -186,11 +186,13 @@ In a non-interactive run:
 
 1. Do not stop for questions. Take each recommended option.
 2. Select the voice: `voice.provider` from the scene; if not set, a cloud provider that `reel status` shows as `ready`; if none, `say` or `espeak` when `reel status` shows it as `ready`.
-3. List the decisions you took in the final output (for example, the PR comment or the job log).
+3. List the decisions you took in the final output (for example, the PR comment, the job log, or the chat reply).
 
 ### Stop 1: Plan
 
-Read the PR or task and run `reel status`. Then send one message with at most two questions:
+If the user did not say what the video must show, ask only that and wait for the reply.
+
+Read the PR, feature, or task and run `reel status`. Then send one message with at most two questions:
 
 - **Video angle.** Ask only when the change can be shown in really different ways. Give 2–3 options that differ in what the viewer sees: for example, before → after on one real flow, a tour of each new control, a bug reproduction and then the fix, with or without a `diff` slide. For each option, give one line: what the viewer sees and the approximate length.
 - **Voice.** Ask only when `reel status` shows a cloud provider as `ready`:
@@ -208,7 +210,7 @@ After the questions, list your defaults in one line. Use this format:
 - **A: <option>**: <what the viewer sees, ~length>
 - **B: <option>**: <what the viewer sees, ~length>
 
-➡️ **Recommend A**: <the reason for this PR>
+➡️ **Recommend A**: <the reason for this video>
 
 ---
 

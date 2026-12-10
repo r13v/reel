@@ -24,7 +24,7 @@ import (
 // version is set at release build time via -ldflags "-X main.version=...".
 var version = "dev"
 
-const helpText = `reel — record narrated 1080p60 PR walkthrough videos from a YAML scene
+const helpText = `reel — record narrated 1080p60 web app walkthrough videos from a YAML scene
 
 Usage:
   reel                                    Show this help
