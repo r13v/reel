@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
@@ -325,6 +326,29 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 		if later := scrollPositions(); later != got {
 			t.Fatalf("%s returned while still scrolling: %s, then %s", name, got, later)
 		}
+	}
+	// A pause between scroll frames longer than the quiet period (a slow machine) does not
+	// end the wait: it lasts until scrollend.
+	await := true
+	callCtx, cancel := sess.bindContext(ctx)
+	defer cancel()
+	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+		Expression: `(() => {
+			const el = document.createElement("div");
+			document.body.append(el);
+			const t0 = performance.now();
+			return ` + scrollSettledJS("[el]", `
+				el.dispatchEvent(new Event("scroll"));
+				setTimeout(() => el.dispatchEvent(new Event("scroll")), 300);
+				setTimeout(() => el.dispatchEvent(new Event("scrollend")), 400);`) + `.then(() => performance.now() - t0);
+		})()`,
+		AwaitPromise: &await,
+	})
+	if err != nil || res.ExceptionDetails != nil {
+		t.Fatalf("settle with a pause between frames: %v %v", err, res.ExceptionDetails)
+	}
+	if elapsed, err := strconv.ParseFloat(string(res.Result.Value), 64); err != nil || elapsed < 500 {
+		t.Fatalf("settled after %vms (%v), want >= 500ms (after scrollend at 400ms)", elapsed, err)
 	}
 	assertScrollSettled("scroll window down", scene.ScrollAction{Y: 4000})
 	assertScrollSettled("scroll window up", scene.ScrollAction{Y: -4000})

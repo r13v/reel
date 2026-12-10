@@ -561,26 +561,37 @@ const targetAndAncestorsJS = `(() => {
 })()`
 
 // scrollSettledJS wraps a statement that starts a smooth scroll in a promise that
-// resolves once none of the scrollers (a JS array of elements or document, which gets
-// the scroll events of the window) has scrolled for 150ms, so the next action sees the
-// final layout. It rejects if scrolling has not stopped within 5s.
+// resolves once every scroller that started to scroll has sent scrollend and none of
+// them has scrolled for 150ms, so the next action sees the final layout. A frame can
+// take longer than 150ms on a slow machine, so silence alone does not mean the end.
+// scrollers is a JS array of elements or document, which gets the events of the window.
+// It rejects if scrolling has not stopped within 5s.
 func scrollSettledJS(scrollers, start string) string {
 	return `new Promise((resolve, reject) => {
 		const scrollers = ` + scrollers + `;
+		const moving = new Set();
 		let quiet;
+		const arm = () => {
+			clearTimeout(quiet);
+			quiet = setTimeout(() => { if (moving.size === 0) finish(resolve); }, 150);
+		};
+		const onScroll = (e) => { moving.add(e.currentTarget); arm(); };
+		const onScrollEnd = (e) => { moving.delete(e.currentTarget); arm(); };
 		const finish = (fn, arg) => {
 			clearTimeout(quiet);
 			clearTimeout(limit);
-			for (const s of scrollers) s.removeEventListener('scroll', onScroll);
+			for (const s of scrollers) {
+				s.removeEventListener('scroll', onScroll);
+				s.removeEventListener('scrollend', onScrollEnd);
+			}
 			fn(arg);
 		};
-		const onScroll = () => {
-			clearTimeout(quiet);
-			quiet = setTimeout(() => finish(resolve), 150);
-		};
 		const limit = setTimeout(() => finish(reject, new Error('scrolling did not stop within 5s')), 5000);
-		for (const s of scrollers) s.addEventListener('scroll', onScroll);
-		onScroll();
+		for (const s of scrollers) {
+			s.addEventListener('scroll', onScroll);
+			s.addEventListener('scrollend', onScrollEnd);
+		}
+		arm();
 		` + start + `
 	})`
 }
