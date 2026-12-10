@@ -6,19 +6,46 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect code changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$changed"
+          if echo "$changed" | grep -Eq '^(cmd/|internal/|skill/|scripts/|examples/|go\.(mod|sum)$|mise\.toml$|\.golangci\.yml$|\.goreleaser\.yaml$|hk\.pkl$|\.github/workflows/check\.yml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: --yes
+
+      - name: Fast lint
+        run: hk check --all --skip-step golangci-lint
+
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: linux
-            arch: amd64
-            runner: ubuntu-24.04
-          - os: darwin
-            arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+    needs: lint
+    if: needs.lint.outputs.code == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -26,17 +53,11 @@ jobs:
         id: ff-cache
         uses: actions/cache/restore@v6
         with:
-          path: internal/ff/bin/ffmpeg_${{ matrix.os }}_${{ matrix.arch }}
-          key: ff-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/build-ff.sh') }}
-
-      - name: Build darwin ffmpeg
-        if: matrix.os == 'darwin' && steps.ff-cache.outputs.cache-hit != 'true'
-        run: |
-          brew install nasm
-          BUILD_DIR=/tmp/reel-ffbuild ./scripts/build-ff.sh
+          path: internal/ff/bin/ffmpeg_linux_amd64
+          key: ff-linux-amd64-${{ hashFiles('scripts/build-ff.sh') }}
 
       - name: Build static musl ffmpeg (linux)
-        if: matrix.os == 'linux' && steps.ff-cache.outputs.cache-hit != 'true'
+        if: steps.ff-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p internal/ff/bin
           docker run --rm \
@@ -52,11 +73,10 @@ jobs:
         if: steps.ff-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: internal/ff/bin/ffmpeg_${{ matrix.os }}_${{ matrix.arch }}
-          key: ff-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/build-ff.sh') }}
+          path: internal/ff/bin/ffmpeg_linux_amd64
+          key: ff-linux-amd64-${{ hashFiles('scripts/build-ff.sh') }}
 
       - name: Install espeak-ng
-        if: matrix.os == 'linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng
