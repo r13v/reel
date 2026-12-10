@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>reel — Record PR walkthrough videos from one YAML file</title>
-  <meta name="description" content="Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Real Chrome, embedded ffmpeg, cursor, key HUD, camera zoom, chapters, subtitles, and automated review report.">
+  <title>reel — Record web app walkthrough videos from one YAML file</title>
+  <meta name="description" content="Single-binary Go CLI for recording narrated 1080p60 web app walkthrough videos from a declarative YAML scene: PR reviews, product demos, release notes, bug reports, and tutorials. Real Chrome, embedded ffmpeg, cursor, key HUD, camera zoom, chapters, subtitles, and automated review report.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="reel — Record PR walkthrough videos from one YAML file">
+  <meta property="og:title" content="reel — Record web app walkthrough videos from one YAML file">
   <meta property="og:description" content="Your coding agent writes one YAML scene. reel drives real Chrome at 1080p60, synthesizes voiceover, adds cursor, key HUD, zoom, chapters, subtitles, and an automated review report.">
   <meta property="og:url" content="https://r13v.github.io/reel/">
   <meta property="og:image" content="https://r13v.github.io/reel/poster.jpg">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="reel — Record PR walkthrough videos from one YAML file">
-  <meta name="twitter:description" content="Single-binary Go CLI for narrated 1080p60 PR walkthrough videos with real Chrome and embedded ffmpeg.">
+  <meta name="twitter:title" content="reel — Record web app walkthrough videos from one YAML file">
+  <meta name="twitter:description" content="Single-binary Go CLI for narrated 1080p60 web app walkthroughs with real Chrome and embedded ffmpeg.">
   <meta name="twitter:image" content="https://r13v.github.io/reel/poster.jpg">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
@@ -39,7 +39,7 @@
       <div class="container">
         <div class="hero-head">
           <div class="eyebrow">Single Go binary · macOS &amp; Linux · Embedded ffmpeg</div>
-          <h1>Record PR walkthrough videos from one YAML file.</h1>
+          <h1>Record web app walkthrough videos from one YAML file.</h1>
           <p class="subhead">
             Your coding agent writes the scene. <strong>reel</strong> drives real Chrome at 1080p60,
             synthesizes voiceover, adds a smooth cursor, click ring, key HUD, camera zoom,
@@ -53,8 +53,9 @@
               <span class="panel-label">Start here — paste to your coding agent</span>
               <button class="copy-btn" type="button" data-copy-target="agent-prompt">Copy prompt</button>
             </div>
-            <pre class="prompt-box" id="agent-prompt">Record a narrated walkthrough video of our current PR/changes using reel.
-Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and follow it step by step: install reel if missing, run `reel status` and `reel skill`, help me configure a voice provider safely without pasting API keys into chat, write the scene YAML, record, inspect out/review/, and deliver the video, subtitles, and transcript.</pre>
+            <pre class="prompt-box" id="agent-prompt">Record a narrated walkthrough video using reel.
+Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and follow it step by step: install reel if missing, run `reel status` and `reel skill`, help me configure a voice provider safely without pasting API keys into chat, write the scene YAML, record, inspect out/review/, and deliver the video, subtitles, and transcript.
+What to show:</pre>
             <p class="panel-note">
               Works in Claude Code, Codex, Cursor, or any terminal agent. API keys are never pasted into chat.
             </p>

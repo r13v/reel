@@ -4,7 +4,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/r13v/reel)](https://github.com/r13v/reel/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](#license)
 
-Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Uses your installed Google Chrome or Chromium (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
+Single-binary Go CLI for recording narrated 1080p60 walkthrough videos of web apps from a declarative YAML scene: PR reviews, product demos, release notes, bug reports, and tutorials. Uses your installed Google Chrome or Chromium (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
 
 **[Website & Live Demo](https://r13v.github.io/reel/)** · **[Agent Setup Guide](https://raw.githubusercontent.com/r13v/reel/main/references/setup.md)** · **[Releases](https://github.com/r13v/reel/releases/latest)**
 
@@ -13,8 +13,9 @@ Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a
 Paste this prompt into Claude Code, Codex, Cursor, or any coding agent in your repository:
 
 ```text
-Record a narrated walkthrough video of our current PR/changes using reel.
+Record a narrated walkthrough video using reel.
 Read https://raw.githubusercontent.com/r13v/reel/main/references/setup.md and follow it step by step: install reel if missing, run `reel status` and `reel skill`, help me configure a voice provider safely without pasting API keys into chat, write the scene YAML, record, inspect out/review/, and deliver the video, subtitles, and transcript.
+What to show:
 ```
 
 ## What you get
