@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
 )
@@ -140,37 +143,7 @@ func TestProfileStatusReadOnly(t *testing.T) {
 	}
 }
 
-func TestKeySpecParsing(t *testing.T) {
-	cases := []struct {
-		spec string
-		want keyDef
-	}{
-		{
-			spec: "Cmd+K",
-			want: keyDef{modifiers: 4, code: "KeyK", key: "k", text: "k", vk: 'K', hudDisplay: "⌘ K"},
-		},
-		{
-			spec: "Cmd+Shift+K",
-			want: keyDef{modifiers: 12, code: "KeyK", key: "K", text: "K", vk: 'K', hudDisplay: "⌘ ⇧ K"},
-		},
-		{
-			spec: "Ctrl+A",
-			want: keyDef{modifiers: 2, code: "KeyA", key: "a", text: "a", vk: 'A', hudDisplay: "⌃ A"},
-		},
-		{
-			spec: "Enter",
-			want: keyDef{modifiers: 0, code: "Enter", key: "Enter", text: "\r", vk: 13, hudDisplay: "↵ Enter"},
-		},
-	}
-	for _, tc := range cases {
-		kd, err := parseKeySpec(tc.spec)
-		if err != nil || kd != tc.want {
-			t.Fatalf("parseKeySpec(%q) = %+v, %v; want %+v", tc.spec, kd, err, tc.want)
-		}
-	}
-	if _, err := parseKeySpec("BogusMod+A"); err == nil {
-		t.Fatal("expected error for unknown modifier")
-	}
+func TestTargetlessCalloutPosition(t *testing.T) {
 	if !strings.Contains(computeCalloutPosition(nil, "left"), "left: 56px") {
 		t.Fatalf("expected left targetless callout positioning")
 	}
@@ -192,6 +165,13 @@ func TestHeadlessIntegrationLocatorsActionsScreencastAndSlides(t *testing.T) {
 		<label for="status">Priority</label>
 		<select id="status"><option value="low">Low</option><option value="high">High</option></select>
 		<input id="fileup" type="file" data-testid="uploader">
+		<input id="edit" value="prefilled">
+		<div id="keylog"></div>
+		<div id="box" style="height:100px;overflow:auto"><div style="height:3000px"></div><p id="deep">deep</p></div>
+		<div id="ticker" style="width:100px;overflow:hidden;white-space:nowrap">ticker ticker ticker ticker ticker ticker ticker ticker ticker ticker</div>
+		<script>setInterval(() => { const t = document.getElementById("ticker"); t.scrollLeft = (t.scrollLeft + 1) % 200; }, 30);</script>
+		<div style="height:5000px"></div>
+		<script>const keys = []; for (const t of ["keydown", "keypress", "keyup"]) addEventListener(t, (e) => { keys.push(t + ":" + e.key); document.getElementById("keylog").textContent = keys.join(" "); });</script>
 	</body></html>`
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +203,7 @@ func TestHeadlessIntegrationLocatorsActionsScreencastAndSlides(t *testing.T) {
 	}()
 
 	verifyExtraPageLocatorsAndActions(ctx, t, sess, srv.URL+"/extra")
+	verifyKeyboardAndScroll(ctx, t, sess)
 	verifyRecordSavedViews(ctx, t, sess, srv.URL+"/")
 	verifySlideAndOverlayRendering(ctx, t, sess)
 }
@@ -283,6 +264,73 @@ func verifyExtraPageLocatorsAndActions(ctx context.Context, t *testing.T, sess *
 
 	if err := sess.RunAction(ctx, scene.Action{JS: `document.title = "js-ok"`}, ActionHooks{}); err != nil {
 		t.Fatalf("js action failed: %v", err)
+	}
+}
+
+func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
+	t.Helper()
+	// Escape reaches the page as a keystroke, and later mouse input does not wait for an input ack.
+	if err := sess.PressKey(ctx, "Escape"); err != nil {
+		t.Fatalf("press Escape failed: %v", err)
+	}
+	if err := sess.RunAction(ctx, scene.Action{Expect: &scene.ExpectAction{
+		Locator: scene.Locator{Text: "keydown:Escape keyup:Escape"},
+	}}, ActionHooks{}); err != nil {
+		t.Fatalf("expect Escape key events failed: %v", err)
+	}
+	moveStart := time.Now()
+	if err := sess.MoveTo(ctx, 400, 300, 200*time.Millisecond); err != nil {
+		t.Fatalf("move after Escape failed: %v", err)
+	}
+	if d := time.Since(moveStart); d > 2*time.Second {
+		t.Fatalf("mouse move after Escape took %v, want < 2s", d)
+	}
+
+	// The select-all chord of the platform edits text like a real keystroke.
+	selectAll := "Ctrl+A"
+	if runtime.GOOS == "darwin" {
+		selectAll = "Cmd+A"
+	}
+	wantReplaced := "x"
+	for _, a := range []scene.Action{
+		{Click: &scene.Locator{CSS: "#edit"}},
+		{Key: selectAll},
+		{Key: "x"},
+		{Expect: &scene.ExpectAction{Locator: scene.Locator{CSS: "#edit"}, Value: &wantReplaced}},
+	} {
+		if err := sess.RunAction(ctx, a, ActionHooks{}); err != nil {
+			t.Fatalf("%s then x: %v", selectAll, err)
+		}
+	}
+
+	// A scroll action returns only after the smooth scroll has stopped, and #ticker,
+	// which scrolls by itself, does not keep it waiting.
+	scrollPositions := func() string {
+		t.Helper()
+		pos, err := chromedp.Run(sess.ctx, chromedp.Evaluate[string](`scrollY + "/" + document.getElementById("box").scrollTop`))
+		if err != nil {
+			t.Fatalf("read scroll positions: %v", err)
+		}
+		return pos
+	}
+	assertScrollSettled := func(name string, action scene.ScrollAction) {
+		t.Helper()
+		if err := sess.RunAction(ctx, scene.Action{Scroll: &action}, ActionHooks{}); err != nil {
+			t.Fatalf("%s failed: %v", name, err)
+		}
+		got := scrollPositions()
+		if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		if later := scrollPositions(); later != got {
+			t.Fatalf("%s returned while still scrolling: %s, then %s", name, got, later)
+		}
+	}
+	assertScrollSettled("scroll window down", scene.ScrollAction{Y: 4000})
+	assertScrollSettled("scroll window up", scene.ScrollAction{Y: -4000})
+	assertScrollSettled("scroll into view", scene.ScrollAction{Target: &scene.Locator{CSS: "#deep"}})
+	if pos := scrollPositions(); pos == "0/0" {
+		t.Fatalf("scroll into view did not move the box: %s", pos)
 	}
 }
 
@@ -450,4 +498,52 @@ func initTempGitRepo(t *testing.T) string {
 	runGit("add", "hello.go", "added.go")
 	runGit("commit", "-m", "update")
 	return dir
+}
+
+// Open cleans up through Close when Chrome fails to start (for example a visible window
+// on Linux without a display). Close must return instead of waiting for a browser that
+// never existed.
+func TestCloseReturnsWhenChromeNeverStarted(t *testing.T) {
+	notExecutable := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(notExecutable, []byte("not a binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), chromedp.ExecPath(notExecutable))
+	tabCtx, tabCancel := chromedp.NewContext(allocCtx)
+	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err == nil {
+		t.Fatal("Chrome started from a file that is not executable")
+	}
+	s := &Session{ctx: tabCtx, tabCancel: tabCancel, allocCancel: allocCancel}
+
+	done := make(chan error, 1)
+	go func() { done <- s.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return within 5s for a browser that never started")
+	}
+}
+
+func TestMacEditingCommand(t *testing.T) {
+	cases := map[string]string{
+		"Cmd+A":       "selectAll",
+		"Cmd+Z":       "undo",
+		"Cmd+Shift+z": "redo",
+		"Cmd+Shift+Z": "redo",
+		"Cmd+Shift+A": "",
+		"Ctrl+A":      "",
+		"Cmd+Alt+Z":   "",
+	}
+	for spec, want := range cases {
+		kd, err := scene.ParseKeyChord(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := macEditingCommand(kd); got != want {
+			t.Errorf("macEditingCommand(%q) = %q, want %q", spec, got, want)
+		}
+	}
 }

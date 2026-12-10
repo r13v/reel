@@ -126,6 +126,16 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return cleanupOnErr(fmt.Errorf("get Chrome window for target: %w", err))
 	}
+	// Chrome opens maximized when the screen is smaller than the window size, and it
+	// resizes only windows in the normal state.
+	if win.Bounds.WindowState != cdpbrowser.WindowStateNormal {
+		if _, err := chromedp.CallBrowser(tabCtx, cdpbrowser.SetWindowBounds, cdpbrowser.SetWindowBoundsParams{
+			WindowID: win.WindowID,
+			Bounds:   &cdpbrowser.Bounds{WindowState: cdpbrowser.WindowStateNormal},
+		}); err != nil {
+			return cleanupOnErr(fmt.Errorf("restore Chrome window from %s state: %w", win.Bounds.WindowState, err))
+		}
+	}
 	if _, err := chromedp.CallBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
 		WindowID: win.WindowID,
 		Width:    ViewportWidth,
@@ -303,7 +313,7 @@ func (s *Session) Close() error {
 
 	var closeErr error
 	if s.ctx != nil {
-		closeErr = chromedp.Cancel(s.ctx)
+		closeErr = closeBrowser(s.ctx)
 	}
 	if s.tabCancel != nil {
 		s.tabCancel()
@@ -315,6 +325,16 @@ func (s *Session) Close() error {
 		s.unlock()
 	}
 	return closeErr
+}
+
+// closeBrowser shuts the browser of a tab context down gracefully via chromedp.Cancel.
+// A browser that never started has nothing to close, and chromedp.Cancel would take
+// its allocation token, so the cancel func of the tab context would wait forever.
+func closeBrowser(tabCtx context.Context) error {
+	if chromedp.FromContext(tabCtx).Browser == nil {
+		return nil
+	}
+	return chromedp.Cancel(tabCtx)
 }
 
 // OpenInteractive opens visible Chrome on profileDir for manual login/setup and waits
@@ -357,7 +377,7 @@ func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 		targetURL = "about:blank"
 	}
 	if err := chromedp.Do(tabCtx, chromedp.Navigate(targetURL)); err != nil {
-		_ = chromedp.Cancel(tabCtx)
+		_ = closeBrowser(tabCtx)
 		return fmt.Errorf("open browser at %s: %w", targetURL, err)
 	}
 
@@ -366,7 +386,7 @@ func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return chromedp.Cancel(tabCtx)
+			return closeBrowser(tabCtx)
 		case <-tabCtx.Done():
 			return nil
 		case <-ticker.C:

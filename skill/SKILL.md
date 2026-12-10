@@ -121,7 +121,7 @@ Each action item must set **exactly one** operation:
   - `hover: <Locator>`
   - `move: {to: <Locator>}` or `move: {x: 960, y: 540}`
   - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`
-  - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD)
+  - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
   - `drag: {from: <Locator>, to: <Locator>}`
   - `scroll: {target: <Locator>, x: 0, y: 300}` (or window scroll `{y: 400}`)

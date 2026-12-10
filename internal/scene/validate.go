@@ -316,8 +316,8 @@ func validateControlAction(op string, a Action, allowSkip bool) error {
 			return errors.New("reload must be true")
 		}
 	case "key":
-		if strings.TrimSpace(a.Key) == "" {
-			return errors.New("key must not be empty")
+		if _, err := ParseKeyChord(a.Key); err != nil {
+			return err
 		}
 	case "pause":
 		if a.Pause.Duration <= 0 {

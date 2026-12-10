@@ -209,6 +209,18 @@ beats:
 			wantErr: "bogus",
 		},
 		{
+			name: "unknown key modifier",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hello
+    do:
+      - key: Comand+K
+`,
+			wantErr: "unknown key modifier",
+		},
+		{
 			name: "invalid provider",
 			yaml: `
 url: http://localhost:3000

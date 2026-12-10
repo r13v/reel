@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
@@ -282,18 +282,9 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 	return nil
 }
 
-type keyDef struct {
-	key        string
-	code       string
-	vk         int64
-	text       string
-	modifiers  int64
-	hudDisplay string
-}
-
 // PressKey dispatches a key or chord via CDP and triggers the on-screen key HUD.
 func (s *Session) PressKey(ctx context.Context, spec string) error {
-	kd, err := parseKeySpec(spec)
+	kd, err := scene.ParseKeyChord(spec)
 	if err != nil {
 		return err
 	}
@@ -303,36 +294,35 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 
 	// Show keystroke HUD on screen before dispatching so it's captured in video.
 	_, _ = chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, kd.hudDisplay),
+		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, kd.HUD),
 	})
 	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
 		return err
 	}
 
 	downType := input.DispatchKeyEventTypeRawKeyDown
-	if kd.text != "" && kd.modifiers == 0 {
+	if kd.Text != "" && kd.Modifiers == 0 {
 		downType = input.DispatchKeyEventTypeKeyDown
 	}
 	down := input.DispatchKeyEventParams{
 		Type:                  downType,
-		Modifiers:             kd.modifiers,
-		Key:                   kd.key,
-		Code:                  kd.code,
-		WindowsVirtualKeyCode: kd.vk,
-		NativeVirtualKeyCode:  kd.vk,
-		Text:                  kd.text,
-		UnmodifiedText:        kd.text,
+		Modifiers:             kd.Modifiers,
+		Key:                   kd.Key,
+		Code:                  kd.Code,
+		WindowsVirtualKeyCode: kd.VK,
+		Text:                  kd.Text,
+		UnmodifiedText:        kd.Text,
+		Commands:              editingCommands(kd),
 	}
 	if _, err := chromedp.Call(callCtx, input.DispatchKeyEvent, down); err != nil {
 		return fmt.Errorf("keyDown %q: %w", spec, err)
 	}
 	up := input.DispatchKeyEventParams{
 		Type:                  input.DispatchKeyEventTypeKeyUp,
-		Modifiers:             kd.modifiers,
-		Key:                   kd.key,
-		Code:                  kd.code,
-		WindowsVirtualKeyCode: kd.vk,
-		NativeVirtualKeyCode:  kd.vk,
+		Modifiers:             kd.Modifiers,
+		Key:                   kd.Key,
+		Code:                  kd.Code,
+		WindowsVirtualKeyCode: kd.VK,
 	}
 	if _, err := chromedp.Call(callCtx, input.DispatchKeyEvent, up); err != nil {
 		return fmt.Errorf("keyUp %q: %w", spec, err)
@@ -340,112 +330,40 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 	return sleepCtx(ctx, 220*time.Millisecond)
 }
 
-var keyModifiers = map[string]struct {
-	bit int64
-	hud string
-}{
-	"alt":     {1, "⌥"},
-	"option":  {1, "⌥"},
-	"opt":     {1, "⌥"},
-	"ctrl":    {2, "⌃"},
-	"control": {2, "⌃"},
-	"cmd":     {4, "⌘"},
-	"command": {4, "⌘"},
-	"meta":    {4, "⌘"},
-	"shift":   {8, "⇧"},
+// macEditingCommands maps Cmd chords to the editing commands they run on macOS.
+// Chrome on macOS runs these shortcuts through the OS key bindings, which a synthetic
+// CDP key event never reaches, so the event must name the command itself.
+var macEditingCommands = map[macChord]string{
+	{"KeyA", false}: "selectAll",
+	{"KeyC", false}: "copy",
+	{"KeyX", false}: "cut",
+	{"KeyV", false}: "paste",
+	{"KeyZ", false}: "undo",
+	{"KeyZ", true}:  "redo",
 }
 
-var namedKeys = map[string]keyDef{
-	"enter":      {key: "Enter", code: "Enter", vk: 13, text: "\r", hudDisplay: "↵ Enter"},
-	"return":     {key: "Enter", code: "Enter", vk: 13, text: "\r", hudDisplay: "↵ Enter"},
-	"escape":     {key: "Escape", code: "Escape", vk: 27, hudDisplay: "Esc"},
-	"esc":        {key: "Escape", code: "Escape", vk: 27, hudDisplay: "Esc"},
-	"tab":        {key: "Tab", code: "Tab", vk: 9, hudDisplay: "⇥ Tab"},
-	"backspace":  {key: "Backspace", code: "Backspace", vk: 8, hudDisplay: "⌫"},
-	"delete":     {key: "Delete", code: "Delete", vk: 46, hudDisplay: "⌦"},
-	"space":      {key: " ", code: "Space", vk: 32, text: " ", hudDisplay: "Space"},
-	" ":          {key: " ", code: "Space", vk: 32, text: " ", hudDisplay: "Space"},
-	"arrowup":    {key: "ArrowUp", code: "ArrowUp", vk: 38, hudDisplay: "↑"},
-	"up":         {key: "ArrowUp", code: "ArrowUp", vk: 38, hudDisplay: "↑"},
-	"arrowdown":  {key: "ArrowDown", code: "ArrowDown", vk: 40, hudDisplay: "↓"},
-	"down":       {key: "ArrowDown", code: "ArrowDown", vk: 40, hudDisplay: "↓"},
-	"arrowleft":  {key: "ArrowLeft", code: "ArrowLeft", vk: 37, hudDisplay: "←"},
-	"left":       {key: "ArrowLeft", code: "ArrowLeft", vk: 37, hudDisplay: "←"},
-	"arrowright": {key: "ArrowRight", code: "ArrowRight", vk: 39, hudDisplay: "→"},
-	"right":      {key: "ArrowRight", code: "ArrowRight", vk: 39, hudDisplay: "→"},
-	"home":       {key: "Home", code: "Home", vk: 36, hudDisplay: "Home"},
-	"end":        {key: "End", code: "End", vk: 35, hudDisplay: "End"},
-	"pageup":     {key: "PageUp", code: "PageUp", vk: 33, hudDisplay: "PgUp"},
-	"pagedown":   {key: "PageDown", code: "PageDown", vk: 34, hudDisplay: "PgDn"},
+type macChord struct {
+	code  string
+	shift bool
 }
 
-func parseKeySpec(spec string) (keyDef, error) {
-	parts := strings.Split(spec, "+")
-	var mods int64
-	var hudParts []string
-	var mainPart string
-
-	for i, raw := range parts {
-		p := strings.TrimSpace(raw)
-		if p == "" {
-			return keyDef{}, fmt.Errorf("invalid key spec %q", spec)
-		}
-		if i < len(parts)-1 {
-			m, ok := keyModifiers[strings.ToLower(p)]
-			if !ok {
-				return keyDef{}, fmt.Errorf("unknown key modifier %q in %q", p, spec)
-			}
-			mods |= m.bit
-			hudParts = append(hudParts, m.hud)
-		} else {
-			mainPart = p
-		}
+func editingCommands(kd scene.KeyChord) []string {
+	if runtime.GOOS != "darwin" {
+		return nil
 	}
-
-	if named, ok := namedKeys[strings.ToLower(mainPart)]; ok {
-		named.modifiers = mods
-		hudParts = append(hudParts, named.hudDisplay)
-		named.hudDisplay = strings.Join(hudParts, " ")
-		return named, nil
+	if cmd := macEditingCommand(kd); cmd != "" {
+		return []string{cmd}
 	}
-
-	runes := []rune(mainPart)
-	if len(runes) != 1 {
-		return keyDef{}, fmt.Errorf("unsupported key %q in %q", mainPart, spec)
-	}
-	kd := singleRuneKeyDef(runes[0], mods)
-	hudParts = append(hudParts, kd.hudDisplay)
-	kd.hudDisplay = strings.Join(hudParts, " ")
-	return kd, nil
+	return nil
 }
 
-func singleRuneKeyDef(r rune, mods int64) keyDef {
-	kd := keyDef{modifiers: mods}
-	switch {
-	case unicode.IsLetter(r):
-		upper := unicode.ToUpper(r)
-		keyRune := r
-		if mods != 0 && (mods&8) == 0 {
-			keyRune = unicode.ToLower(r)
-		}
-		kd.key = string(keyRune)
-		kd.text = string(keyRune)
-		kd.code = "Key" + string(upper)
-		kd.vk = int64(upper)
-		kd.hudDisplay = string(upper)
-	case unicode.IsDigit(r):
-		kd.key = string(r)
-		kd.text = string(r)
-		kd.code = "Digit" + string(r)
-		kd.vk = int64(r)
-		kd.hudDisplay = string(r)
-	default:
-		kd.key = string(r)
-		kd.text = string(r)
-		kd.vk = int64(r)
-		kd.hudDisplay = string(r)
+// macEditingCommand returns the editing command of a Cmd or Cmd+Shift chord, or "".
+func macEditingCommand(kd scene.KeyChord) string {
+	const meta, shift = 4, 8
+	if kd.Modifiers&^shift != meta {
+		return ""
 	}
-	return kd
+	return macEditingCommands[macChord{kd.Code, kd.Modifiers&shift != 0}]
 }
 
 func (s *Session) runSelect(ctx context.Context, sel scene.SelectAction) error {
@@ -595,15 +513,18 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 			return err
 		}
 		defer s.Release(el)
+		await := true
 		res, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID: el.ObjectID,
 			FunctionDeclaration: `function(dx, dy) {
-				if (dx === 0 && dy === 0) {
-					this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
-				} else {
-					this.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
-				}
+				return ` + scrollSettledJS(targetAndAncestorsJS, `
+					if (dx === 0 && dy === 0) {
+						this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+					} else {
+						this.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
+					}`) + `;
 			}`,
+			AwaitPromise: &await,
 			Arguments: []*cdpruntime.CallArgument{
 				{Value: mustJSON(sc.X)},
 				{Value: mustJSON(sc.Y)},
@@ -613,17 +534,55 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 			return fmt.Errorf("scroll target %s: %w", formatLocator(*sc.Target), err)
 		}
 		if res.ExceptionDetails != nil {
-			return fmt.Errorf("scroll target %s: %s", formatLocator(*sc.Target), res.ExceptionDetails.Text)
+			return fmt.Errorf("scroll target %s: %s", formatLocator(*sc.Target), exceptionText(res.ExceptionDetails))
 		}
-		return sleepCtx(ctx, 350*time.Millisecond)
+		return nil
 	}
 
-	if _, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		Expression: fmt.Sprintf(`window.scrollBy({ left: %d, top: %d, behavior: 'smooth' })`, sc.X, sc.Y),
-	}); err != nil {
+	await := true
+	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+		Expression:   scrollSettledJS("[document]", fmt.Sprintf(`window.scrollBy({ left: %d, top: %d, behavior: 'smooth' })`, sc.X, sc.Y)),
+		AwaitPromise: &await,
+	})
+	if err != nil {
 		return fmt.Errorf("scroll window: %w", err)
 	}
-	return sleepCtx(ctx, 350*time.Millisecond)
+	if res.ExceptionDetails != nil {
+		return fmt.Errorf("scroll window: %s", exceptionText(res.ExceptionDetails))
+	}
+	return nil
+}
+
+// targetAndAncestorsJS lists the scrollers a scroll of `this` element can move.
+const targetAndAncestorsJS = `(() => {
+	const s = [document];
+	for (let n = this; n; n = n.parentElement) s.push(n);
+	return s;
+})()`
+
+// scrollSettledJS wraps a statement that starts a smooth scroll in a promise that
+// resolves once none of the scrollers (a JS array of elements or document, which gets
+// the scroll events of the window) has scrolled for 150ms, so the next action sees the
+// final layout. It rejects if scrolling has not stopped within 5s.
+func scrollSettledJS(scrollers, start string) string {
+	return `new Promise((resolve, reject) => {
+		const scrollers = ` + scrollers + `;
+		let quiet;
+		const finish = (fn, arg) => {
+			clearTimeout(quiet);
+			clearTimeout(limit);
+			for (const s of scrollers) s.removeEventListener('scroll', onScroll);
+			fn(arg);
+		};
+		const onScroll = () => {
+			clearTimeout(quiet);
+			quiet = setTimeout(() => finish(resolve), 150);
+		};
+		const limit = setTimeout(() => finish(reject, new Error('scrolling did not stop within 5s')), 5000);
+		for (const s of scrollers) s.addEventListener('scroll', onScroll);
+		onScroll();
+		` + start + `
+	})`
 }
 
 func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
@@ -772,6 +731,15 @@ func (s *Session) runJS(expr string) error {
 		return fmt.Errorf("js exception: %s", res.ExceptionDetails.Text)
 	}
 	return nil
+}
+
+// exceptionText describes a JS exception. For a rejected promise Text is only
+// "Uncaught (in promise)", and the error message is in the exception description.
+func exceptionText(d *cdpruntime.ExceptionDetails) string {
+	if d.Exception != nil && d.Exception.Description != "" {
+		return d.Exception.Description
+	}
+	return d.Text
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
