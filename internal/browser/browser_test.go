@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
@@ -169,8 +168,6 @@ func TestHeadlessIntegrationLocatorsActionsScreencastAndSlides(t *testing.T) {
 		<input id="edit" value="prefilled">
 		<div id="keylog"></div>
 		<div id="box" style="height:100px;overflow:auto"><div style="height:3000px"></div><p id="deep">deep</p></div>
-		<div id="ticker" style="width:100px;overflow:hidden;white-space:nowrap">ticker ticker ticker ticker ticker ticker ticker ticker ticker ticker</div>
-		<script>setInterval(() => { const t = document.getElementById("ticker"); t.scrollLeft = (t.scrollLeft + 1) % 200; }, 30);</script>
 		<div style="height:5000px"></div>
 		<script>const keys = []; for (const t of ["keydown", "keypress", "keyup"]) addEventListener(t, (e) => { keys.push(t + ":" + e.key); document.getElementById("keylog").textContent = keys.join(" "); });</script>
 	</body></html>`
@@ -304,8 +301,7 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 		}
 	}
 
-	// A scroll action returns only after the smooth scroll has stopped, and #ticker,
-	// which scrolls by itself, does not keep it waiting.
+	// A scroll action returns only after the scroll has reached its final position.
 	scrollPositions := func() string {
 		t.Helper()
 		pos, err := chromedp.Run(sess.ctx, chromedp.Evaluate[string](`scrollY + "/" + document.getElementById("box").scrollTop`))
@@ -326,29 +322,6 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 		if later := scrollPositions(); later != got {
 			t.Fatalf("%s returned while still scrolling: %s, then %s", name, got, later)
 		}
-	}
-	// A pause between scroll frames longer than the quiet period (a slow machine) does not
-	// end the wait: it lasts until scrollend.
-	await := true
-	callCtx, cancel := sess.bindContext(ctx)
-	defer cancel()
-	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		Expression: `(() => {
-			const el = document.createElement("div");
-			document.body.append(el);
-			const t0 = performance.now();
-			return ` + scrollSettledJS("[el]", `
-				el.dispatchEvent(new Event("scroll"));
-				setTimeout(() => el.dispatchEvent(new Event("scroll")), 300);
-				setTimeout(() => el.dispatchEvent(new Event("scrollend")), 400);`) + `.then(() => performance.now() - t0);
-		})()`,
-		AwaitPromise: &await,
-	})
-	if err != nil || res.ExceptionDetails != nil {
-		t.Fatalf("settle with a pause between frames: %v %v", err, res.ExceptionDetails)
-	}
-	if elapsed, err := strconv.ParseFloat(string(res.Result.Value), 64); err != nil || elapsed < 500 {
-		t.Fatalf("settled after %vms (%v), want >= 500ms (after scrollend at 400ms)", elapsed, err)
 	}
 	assertScrollSettled("scroll window down", scene.ScrollAction{Y: 4000})
 	assertScrollSettled("scroll window up", scene.ScrollAction{Y: -4000})

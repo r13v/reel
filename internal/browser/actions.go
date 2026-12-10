@@ -507,24 +507,17 @@ func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
 func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
+	await := true
 	if sc.Target != nil {
 		el, err := s.Resolve(ctx, *sc.Target)
 		if err != nil {
 			return err
 		}
 		defer s.Release(el)
-		await := true
 		res, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
-			ObjectID: el.ObjectID,
-			FunctionDeclaration: `function(dx, dy) {
-				return ` + scrollSettledJS(targetAndAncestorsJS, `
-					if (dx === 0 && dy === 0) {
-						this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
-					} else {
-						this.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
-					}`) + `;
-			}`,
-			AwaitPromise: &await,
+			ObjectID:            el.ObjectID,
+			FunctionDeclaration: smoothScrollJS,
+			AwaitPromise:        &await,
 			Arguments: []*cdpruntime.CallArgument{
 				{Value: mustJSON(sc.X)},
 				{Value: mustJSON(sc.Y)},
@@ -534,67 +527,66 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 			return fmt.Errorf("scroll target %s: %w", formatLocator(*sc.Target), err)
 		}
 		if res.ExceptionDetails != nil {
-			return fmt.Errorf("scroll target %s: %s", formatLocator(*sc.Target), exceptionText(res.ExceptionDetails))
+			return fmt.Errorf("scroll target %s: %s", formatLocator(*sc.Target), res.ExceptionDetails.Text)
 		}
 		return nil
 	}
 
-	await := true
 	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		Expression:   scrollSettledJS("[document]", fmt.Sprintf(`window.scrollBy({ left: %d, top: %d, behavior: 'smooth' })`, sc.X, sc.Y)),
+		Expression:   fmt.Sprintf(`(%s).call(null, %d, %d)`, smoothScrollJS, sc.X, sc.Y),
 		AwaitPromise: &await,
 	})
 	if err != nil {
 		return fmt.Errorf("scroll window: %w", err)
 	}
 	if res.ExceptionDetails != nil {
-		return fmt.Errorf("scroll window: %s", exceptionText(res.ExceptionDetails))
+		return fmt.Errorf("scroll window: %s", res.ExceptionDetails.Text)
 	}
 	return nil
 }
 
-// targetAndAncestorsJS lists the scrollers a scroll of `this` element can move.
-const targetAndAncestorsJS = `(() => {
-	const s = [document];
-	for (let n = this; n; n = n.parentElement) s.push(n);
-	return s;
-})()`
-
-// scrollSettledJS wraps a statement that starts a smooth scroll in a promise that
-// resolves once every scroller that started to scroll has sent scrollend and none of
-// them has scrolled for 150ms, so the next action sees the final layout. A frame can
-// take longer than 150ms on a slow machine, so silence alone does not mean the end.
-// scrollers is a JS array of elements or document, which gets the events of the window.
-// It rejects if scrolling has not stopped within 5s.
-func scrollSettledJS(scrollers, start string) string {
-	return `new Promise((resolve, reject) => {
-		const scrollers = ` + scrollers + `;
-		const moving = new Set();
-		let quiet;
-		const arm = () => {
-			clearTimeout(quiet);
-			quiet = setTimeout(() => { if (moving.size === 0) finish(resolve); }, 150);
-		};
-		const onScroll = (e) => { moving.add(e.currentTarget); arm(); };
-		const onScrollEnd = (e) => { moving.delete(e.currentTarget); arm(); };
-		const finish = (fn, arg) => {
-			clearTimeout(quiet);
-			clearTimeout(limit);
-			for (const s of scrollers) {
-				s.removeEventListener('scroll', onScroll);
-				s.removeEventListener('scrollend', onScrollEnd);
+// smoothScrollJS scrolls the window (this is not an element) by dx, dy, or the element
+// this by dx, dy, or into the center of the view when both are 0. It finds the final
+// positions of the element, its ancestors and the window with an instant scroll, then
+// animates them there itself and resolves when the animation ends, so the next action
+// sees the final layout on a machine of any speed. The native smooth scroll gives no
+// reliable end: on a slow machine it can start, pause or end after any fixed wait.
+const smoothScrollJS = `function(dx, dy) {
+	const el = this instanceof Element ? this : null;
+	const scrollers = new Set([document.scrollingElement]);
+	for (let n = el; n; n = n.parentElement) scrollers.add(n);
+	const list = [...scrollers];
+	const pos = () => list.map((s) => [s.scrollLeft, s.scrollTop]);
+	const from = pos();
+	if (!el) {
+		window.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+	} else if (dx === 0 && dy === 0) {
+		el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+	} else {
+		el.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+	}
+	const to = pos();
+	if (to.every((p, i) => p[0] === from[i][0] && p[1] === from[i][1])) return;
+	const place = (k) => list.forEach((s, i) => s.scrollTo({
+		left: from[i][0] + (to[i][0] - from[i][0]) * k,
+		top: from[i][1] + (to[i][1] - from[i][1]) * k,
+		behavior: 'instant',
+	}));
+	place(0);
+	return new Promise((resolve) => {
+		const start = performance.now();
+		const frame = (now) => {
+			const t = Math.min(1, Math.max(0, (now - start) / 600));
+			place(t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+			if (t < 1) {
+				requestAnimationFrame(frame);
+			} else {
+				resolve();
 			}
-			fn(arg);
 		};
-		const limit = setTimeout(() => finish(reject, new Error('scrolling did not stop within 5s')), 5000);
-		for (const s of scrollers) {
-			s.addEventListener('scroll', onScroll);
-			s.addEventListener('scrollend', onScrollEnd);
-		}
-		arm();
-		` + start + `
-	})`
-}
+		requestAnimationFrame(frame);
+	});
+}`
 
 func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
 	absFiles := make([]string, len(up.Files))
@@ -742,15 +734,6 @@ func (s *Session) runJS(expr string) error {
 		return fmt.Errorf("js exception: %s", res.ExceptionDetails.Text)
 	}
 	return nil
-}
-
-// exceptionText describes a JS exception. For a rejected promise Text is only
-// "Uncaught (in promise)", and the error message is in the exception description.
-func exceptionText(d *cdpruntime.ExceptionDetails) string {
-	if d.Exception != nil && d.Exception.Description != "" {
-		return d.Exception.Description
-	}
-	return d.Text
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
