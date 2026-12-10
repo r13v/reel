@@ -21,16 +21,15 @@ import (
 )
 
 func TestCheckChromeAndVersionParsing(t *testing.T) {
-	ver, err := CheckChrome(context.Background())
-	if err != nil {
+	if _, err := CheckChrome(context.Background()); err != nil {
 		t.Fatalf("CheckChrome failed: %v", err)
-	}
-	if !strings.Contains(ver, "Chrome") {
-		t.Fatalf("unexpected Chrome version string: %q", ver)
 	}
 
 	if major, err := parseChromeMajor("Google Chrome 158.0.8127.109"); err != nil || major != 158 {
 		t.Fatalf("parseChromeMajor got %d, %v", major, err)
+	}
+	if major, err := parseChromeMajor("Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)"); err != nil || major != 156 {
+		t.Fatalf("parseChromeMajor(Chromium) got %d, %v", major, err)
 	}
 	if _, err := parseChromeMajor("not a version"); err == nil {
 		t.Fatal("expected error for malformed version")

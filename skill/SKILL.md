@@ -1,6 +1,6 @@
 # reel — Agent Guide for Recording PR Walkthrough Videos
 
-`reel` records narrated 1080p60 MP4 walkthrough videos from a single declarative YAML scene file using installed Google Chrome (144+) and an embedded ffmpeg binary.
+`reel` records narrated 1080p60 MP4 walkthrough videos from a single declarative YAML scene file using installed Google Chrome or Chromium (144+) and an embedded ffmpeg binary.
 
 ## CLI Commands
 

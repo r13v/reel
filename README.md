@@ -4,7 +4,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/r13v/reel)](https://github.com/r13v/reel/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](#license)
 
-Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Uses your installed Google Chrome (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
+Single-binary Go CLI for recording narrated 1080p60 PR walkthrough videos from a declarative YAML scene. Uses your installed Google Chrome or Chromium (144+) and an embedded `ffmpeg` binary — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright required.
 
 **[Website & Live Demo](https://r13v.github.io/reel/)** · **[Agent Setup Guide](https://raw.githubusercontent.com/r13v/reel/main/references/setup.md)** · **[Releases](https://github.com/r13v/reel/releases/latest)**
 
@@ -48,9 +48,9 @@ flowchart LR
 ## Requirements
 
 - macOS on Apple Silicon (`darwin/arm64`) or Linux (`linux/amd64`, `linux/arm64`)
-- Installed Google Chrome 144+ (override path on macOS or Linux with `REEL_CHROME_PATH`):
+- Installed Google Chrome 144+, or Chromium 144+ on Linux (override path on macOS or Linux with `REEL_CHROME_PATH`):
   - macOS: `/Applications/Google Chrome.app`
-  - Linux: `google-chrome` or `google-chrome-stable` in `PATH`
+  - Linux: the first of `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` in `PATH`
   - Minimal Linux environments need system fonts installed (for example `fonts-dejavu-core` or `fonts-liberation`) so cards and callouts render text clearly.
 
 ## Installation

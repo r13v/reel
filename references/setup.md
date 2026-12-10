@@ -21,7 +21,7 @@ If `reel` is not installed, install it for the current platform:
   curl -fsSL https://github.com/r13v/reel/releases/latest/download/install.sh | sh
   ```
 
-`reel` requires Google Chrome 144+ (`darwin/arm64`, `linux/amd64`, or `linux/arm64`). Do not install `ffmpeg`, `ffprobe`, Node, Python, or Playwright — `reel` embeds its own `ffmpeg` binary.
+`reel` requires Google Chrome 144+, or Chromium 144+ on Linux (`darwin/arm64`, `linux/amd64`, or `linux/arm64`). Do not install `ffmpeg`, `ffprobe`, Node, Python, or Playwright — `reel` embeds its own `ffmpeg` binary.
 
 ## 2. Check Runtime Status
 
@@ -31,7 +31,7 @@ Run `reel status` to inspect Chrome, embedded `ffmpeg`, the `~/.reel/chrome` pro
 reel status
 ```
 
-If `chrome` fails, ask the user to install or upgrade Google Chrome to version 144+ (or set `REEL_CHROME_PATH`).
+If `chrome` fails, ask the user to install or upgrade Google Chrome (or Chromium on Linux) to version 144+ (or set `REEL_CHROME_PATH`).
 
 ## 3. Read the Full Scene Schema & Rules
 
