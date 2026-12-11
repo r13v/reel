@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -77,6 +78,12 @@ func (s *Scene) Validate() error {
 		return fmt.Errorf("voice: %w", err)
 	}
 	if err := s.Theme.Validate(); err != nil {
+		return err
+	}
+	if err := s.validateClock(); err != nil {
+		return err
+	}
+	if err := s.validateAuth(); err != nil {
 		return err
 	}
 
@@ -269,6 +276,8 @@ func actionOperations(a Action) []string {
 		{"upload", a.Upload != nil},
 		{"dialog", a.Dialog != nil},
 		{"wait", a.Wait != nil},
+		{"clock", a.Clock != nil},
+		{"tab", a.Tab != nil},
 		{"pause", a.Pause != nil},
 		{"expect", a.Expect != nil},
 		{"skip", a.Skip != nil},
@@ -299,6 +308,13 @@ func validateAction(a Action, allowSkip bool) error {
 		return validateInputAction(set[0], a)
 	case "wait":
 		return validateWaitAction(*a.Wait)
+	case "clock":
+		if a.Clock.Advance == nil || a.Clock.Advance.Duration <= 0 {
+			return errors.New("clock.advance must be positive")
+		}
+		return nil
+	case "tab":
+		return validateTabAction(*a.Tab)
 	case "expect":
 		return validateExpectAction(*a.Expect)
 	case "dialog":
@@ -499,8 +515,17 @@ func validateUploadAction(u UploadAction) error {
 }
 
 func validateWaitAction(w WaitAction) error {
+	if w.Timeout != nil && w.Timeout.Duration <= 0 {
+		return errors.New("wait.timeout must be positive")
+	}
+	if w.Status != 0 && w.Response == "" {
+		return errors.New("wait.status needs wait.response")
+	}
+	if w.JS != "" || w.Response != "" {
+		return validateWaitJSOrResponse(w)
+	}
 	if !w.HasAnchor() && w.URL == "" {
-		return errors.New("wait: specify a locator or url")
+		return errors.New("wait: specify a locator, url, js, or response")
 	}
 	if w.HasAnchor() {
 		if err := validateLocator(w.Locator); err != nil {
@@ -589,4 +614,84 @@ func prefixErr(prefix string, err error) error {
 		return nil
 	}
 	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+func validateTabAction(t TabAction) error {
+	if (t.URL == "") == (t.Index == 0) {
+		return errors.New("tab: specify either url or index")
+	}
+	if t.Index < 0 {
+		return errors.New("tab.index starts at 1")
+	}
+	return nil
+}
+
+// StartTime returns the start time of the scene clock.
+func (c Clock) StartTime() (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, c.Start)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("clock.start must be an RFC 3339 time such as 2026-06-01T10:00:00Z: %w", err)
+	}
+	return t, nil
+}
+
+func (s *Scene) validateClock() error {
+	if s.Clock == nil {
+		for _, actions := range s.actionLists() {
+			if usesClock(actions) {
+				return errors.New("clock action needs a scene clock: add clock: {start: ...} to the scene")
+			}
+		}
+		return nil
+	}
+	_, err := s.Clock.StartTime()
+	return err
+}
+
+func (s *Scene) validateAuth() error {
+	if s.Auth == nil {
+		return nil
+	}
+	if len(s.Auth.Headers) == 0 && s.Auth.StorageState == "" {
+		return errors.New("auth: specify headers or storageState")
+	}
+	if len(s.Auth.Headers) > 0 {
+		if !strings.HasPrefix(s.URL, "http://") && !strings.HasPrefix(s.URL, "https://") {
+			return errors.New("auth.headers needs an http or https scene url: reel sends the headers to its origin only")
+		}
+		for name := range s.Auth.Headers {
+			if name == "" || strings.ContainsAny(name, " \t:") {
+				return fmt.Errorf("auth.headers: invalid header name %q", name)
+			}
+		}
+	}
+	return nil
+}
+
+// actionLists returns the setup and the do list of each beat.
+func (s *Scene) actionLists() [][]Action {
+	lists := [][]Action{s.Setup}
+	for _, b := range s.Beats {
+		lists = append(lists, b.Do)
+	}
+	return lists
+}
+
+func usesClock(actions []Action) bool {
+	for _, a := range actions {
+		if a.Clock != nil || usesClock(a.Skip) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateWaitJSOrResponse(w WaitAction) error {
+	if (w.JS != "" && w.Response != "") || w.HasAnchor() || hasLocatorModifiers(w.Locator) || w.URL != "" || w.Hidden {
+		return errors.New("wait: js and response each go alone; do not combine them with a locator, url, or each other")
+	}
+	if w.Status != 0 && (w.Status < 100 || w.Status > 599) {
+		return errors.New("wait.status must be an HTTP status from 100 to 599")
+	}
+	return nil
 }

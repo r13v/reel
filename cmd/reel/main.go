@@ -138,6 +138,10 @@ func runPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	auth, err := sceneAuth(sc)
+	if err != nil {
+		return err
+	}
 	resolvedTheme, err := resolveSceneTheme(sc)
 	if err != nil {
 		return err
@@ -148,6 +152,7 @@ func runPreview(ctx context.Context, args []string) error {
 		Attach:        *attach,
 		HideSelectors: sc.Hide,
 		Theme:         resolvedTheme,
+		Auth:          auth,
 	})
 	if err != nil {
 		return err
@@ -203,6 +208,11 @@ func runRecord(ctx context.Context, args []string) error {
 		return err
 	}
 
+	auth, err := sceneAuth(sc)
+	if err != nil {
+		return err
+	}
+
 	// Verify Chrome before calling any TTS API.
 	if _, err := browser.CheckChrome(ctx); err != nil {
 		return err
@@ -219,7 +229,7 @@ func runRecord(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(workDir)
 
-	inputs, err := captureSceneInputs(ctx, sc, resolvedTheme, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
+	inputs, err := captureSceneInputs(ctx, sc, resolvedTheme, auth, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
 	if err != nil {
 		return err
 	}
@@ -319,6 +329,7 @@ func captureSceneInputs(
 	ctx context.Context,
 	sc *scene.Scene,
 	theme scene.Theme,
+	auth *browser.Auth,
 	attach bool,
 	workDir string,
 	failDir string,
@@ -330,6 +341,7 @@ func captureSceneInputs(
 		Attach:        attach,
 		HideSelectors: sc.Hide,
 		Theme:         theme,
+		Auth:          auth,
 	})
 	if err != nil {
 		return nil, err

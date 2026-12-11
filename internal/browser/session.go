@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
@@ -29,6 +30,7 @@ type Options struct {
 	ProfileDir    string
 	HideSelectors []string
 	Theme         scene.Theme
+	Auth          *Auth // applied before the first navigation of a scene
 }
 
 // Session drives a single Chrome window/tab over CDP.
@@ -44,7 +46,17 @@ type Session struct {
 	x             float64
 	y             float64
 	dragging      bool // the left button is held by a drag
-	closed        bool
+	// tabs are the tabs of the scene in the order they opened; active is the one that s.ctx drives.
+	tabs       []*tab
+	active     *tab
+	tabsMu     sync.Mutex
+	clock      *clockState // nil when the scene has no clock
+	auth       *Auth
+	screencast *screencastRecorder // the running recorder, which follows tab switches
+	// actionStart and prevActionStart are when the current and the previous action started.
+	actionStart     time.Time
+	prevActionStart time.Time
+	closed          bool
 }
 
 // Open verifies Chrome, launches (or attaches to) Chrome, sizes contents to 1920x1080,
@@ -104,7 +116,10 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 
 	tabCtx, tabCancel := chromedp.NewContext(allocCtx)
+	first := &tab{ctx: tabCtx}
 	s := &Session{
+		tabs:          []*tab{first},
+		active:        first,
 		allocCancel:   allocCancel,
 		ctx:           tabCtx,
 		tabCancel:     tabCancel,
@@ -112,6 +127,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		watch:         &pageWatch{},
 		hideSelectors: append([]string(nil), opts.HideSelectors...),
 		theme:         scene.DefaultTheme().Merge(opts.Theme),
+		auth:          opts.Auth,
 		x:             1200,
 		y:             650,
 	}
@@ -151,22 +167,24 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		return cleanupOnErr(fmt.Errorf("set Chrome contents size to %dx%d: %w", ViewportWidth, ViewportHeight, err))
 	}
 
-	if err := s.installOverlayScript(); err != nil {
+	first.id = targetID
+	if err := s.prepareTab(s.active); err != nil {
 		return cleanupOnErr(err)
 	}
-	if err := s.startPageWatch(); err != nil {
-		return cleanupOnErr(fmt.Errorf("watch page events: %w", err))
+	if err := s.watchNewTabs(); err != nil {
+		return cleanupOnErr(fmt.Errorf("watch new tabs: %w", err))
 	}
 
 	return s, nil
 }
 
-func (s *Session) installOverlayScript() error {
+// overlayScript returns the source of the cursor/ring/HUD overlay with the hide selectors and the theme.
+func (s *Session) overlayScript() (string, error) {
 	var script strings.Builder
 	if len(s.hideSelectors) > 0 {
 		raw, err := json.Marshal(s.hideSelectors)
 		if err != nil {
-			return err
+			return "", err
 		}
 		fmt.Fprintf(&script, "window.__demoHideSelectors = %s;\n", raw)
 	} else {
@@ -182,21 +200,38 @@ func (s *Session) installOverlayScript() error {
 		Text:       s.theme.Text,
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	fmt.Fprintf(&script, "window.__demoTheme = %s;\n", themeRaw)
 	script.WriteString(overlayJS)
+	return script.String(), nil
+}
 
+// prepareTab sets up tab t before reel uses it: the overlay and the page clock for each new
+// document, and the page watch.
+func (s *Session) prepareTab(t *tab) error {
+	script, err := s.overlayScript()
+	if err != nil {
+		return err
+	}
 	// A page CSP with a nonce or a hash in style-src blocks the overlay <style>, and the cursor,
 	// the click ring, and the key HUD lose their styles. The bypass also applies to the tab of an
 	// --attach session until reel closes it.
-	if _, err := call(s.ctx, page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}); err != nil {
+	if _, err := call(t.ctx, page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}); err != nil {
 		return fmt.Errorf("bypass page CSP for the overlay: %w", err)
 	}
-	if _, err := call(s.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-		Source: script.String(),
+	if _, err := call(t.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: script,
 	}); err != nil {
 		return fmt.Errorf("install cursor/HUD overlay script: %w", err)
+	}
+	if s.clock != nil {
+		if err := s.addClockScript(t); err != nil {
+			return err
+		}
+	}
+	if err := s.startPageWatch(t.ctx); err != nil {
+		return fmt.Errorf("watch page events: %w", err)
 	}
 	return nil
 }
@@ -328,10 +363,16 @@ func (s *Session) Close() error {
 	}
 	s.closed = true
 
-	var closeErr error
-	if s.ctx != nil {
-		closeErr = closeBrowser(s.ctx)
+	s.tabsMu.Lock()
+	tabs := append([]*tab(nil), s.tabs...)
+	s.tabsMu.Unlock()
+	// The first tab owns the browser, so it closes last.
+	for _, t := range tabs[1:] {
+		if t.cancel != nil {
+			t.cancel()
+		}
 	}
+	closeErr := closeBrowser(tabs[0].ctx)
 	if s.tabCancel != nil {
 		s.tabCancel()
 	}

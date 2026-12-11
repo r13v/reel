@@ -79,6 +79,8 @@ type Scene struct {
 	Theme   Theme    `yaml:"theme,omitempty"`
 	Include []string `yaml:"include,omitempty"`
 	Hide    []string `yaml:"hide,omitempty"`
+	Clock   *Clock   `yaml:"clock,omitempty"`
+	Auth    *Auth    `yaml:"auth,omitempty"`
 	Setup   []Action `yaml:"setup,omitempty"`
 	Beats   []Beat   `yaml:"beats"`
 }
@@ -88,8 +90,25 @@ type includeFile struct {
 	Theme   Theme    `yaml:"theme,omitempty"`
 	Include []string `yaml:"include,omitempty"`
 	Hide    []string `yaml:"hide,omitempty"`
+	Clock   *Clock   `yaml:"clock,omitempty"`
+	Auth    *Auth    `yaml:"auth,omitempty"`
 	Setup   []Action `yaml:"setup,omitempty"`
 	Beats   []Beat   `yaml:"beats,omitempty"`
+}
+
+// Clock sets the time of the page clock (Date, timers, performance.now) at the first navigation.
+// From there the clock runs at normal speed; a clock action moves it forward.
+type Clock struct {
+	Start string `yaml:"start"` // RFC 3339, such as 2026-06-01T10:00:00Z
+}
+
+// Auth sets the browser auth state before the first navigation.
+type Auth struct {
+	// Headers go on every request to the origin of the scene url. A value can use ${VAR}
+	// from the environment or .env.
+	Headers map[string]string `yaml:"headers,omitempty"`
+	// StorageState is a Playwright storage state file: cookies and the localStorage of origins.
+	StorageState string `yaml:"storageState,omitempty"`
 }
 
 // Voice configures the TTS provider for the scene.
@@ -139,6 +158,8 @@ type Action struct {
 	Upload   *UploadAction  `yaml:"upload,omitempty"`
 	Dialog   *DialogAction  `yaml:"dialog,omitempty"`
 	Wait     *WaitAction    `yaml:"wait,omitempty"`
+	Clock    *ClockAction   `yaml:"clock,omitempty"`
+	Tab      *TabAction     `yaml:"tab,omitempty"`
 	Pause    *Duration      `yaml:"pause,omitempty"`
 	Expect   *ExpectAction  `yaml:"expect,omitempty"`
 	Skip     []Action       `yaml:"skip,omitempty"`
@@ -262,12 +283,29 @@ type DialogAction struct {
 	Text   *string `yaml:"text,omitempty"`
 }
 
-// WaitAction waits for an element (inline Locator) or URL match.
+// WaitAction waits for an element (inline Locator), a URL match, a truthy JavaScript expression,
+// or a network response. Response matches responses that arrive after the previous action
+// started, so a fast response to that action is not missed.
 type WaitAction struct {
-	Locator `yaml:",inline"`
-	URL     string    `yaml:"url,omitempty"`
-	Hidden  bool      `yaml:"hidden,omitempty"`
-	Timeout *Duration `yaml:"timeout,omitempty"`
+	Locator  `yaml:",inline"`
+	URL      string    `yaml:"url,omitempty"`
+	Hidden   bool      `yaml:"hidden,omitempty"`
+	JS       string    `yaml:"js,omitempty"`
+	Response string    `yaml:"response,omitempty"`
+	Status   int       `yaml:"status,omitempty"`
+	Timeout  *Duration `yaml:"timeout,omitempty"`
+}
+
+// ClockAction moves the page clock forward by Advance and runs the timers that come due, in order.
+type ClockAction struct {
+	Advance *Duration `yaml:"advance"`
+}
+
+// TabAction makes another tab of the scene the active one: the first tab whose URL matches URL,
+// or the tab at Index (1 is the first tab, then tabs in the order they opened).
+type TabAction struct {
+	URL   string `yaml:"url,omitempty"`
+	Index int    `yaml:"index,omitempty"`
 }
 
 // ExpectAction asserts an element state or URL match.

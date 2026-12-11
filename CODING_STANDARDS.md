@@ -12,6 +12,12 @@ For each new or changed action in `internal/browser`, define and test the behavi
 - The element is inside a same-origin frame. Rects and points are in top-level viewport coordinates.
 - The locator matches no element or several elements.
 
+For an action or a wait that works with tabs, network requests, or JavaScript, also define and test these cases:
+
+- The tab closes before or during the action, such as a popup that calls `window.close()`.
+- A check of a wait can block, such as a promise that never settles. Each check must end within the timeout of the wait.
+- The code builds a URL pattern or compares URLs. Chrome uses canonical URLs: the scheme and the host are in lower case, and a default port is left out.
+
 For each failure, decide whether the action waits for the page to change or fails at once:
 
 - Wait (`notReadyError`) only when a later page state can make the action pass.

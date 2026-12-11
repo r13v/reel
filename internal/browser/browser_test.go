@@ -509,7 +509,7 @@ func TestCloseReturnsWhenChromeNeverStarted(t *testing.T) {
 	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err == nil {
 		t.Fatal("Chrome started from a file that is not executable")
 	}
-	s := &Session{ctx: tabCtx, tabCancel: tabCancel, allocCancel: allocCancel}
+	s := &Session{ctx: tabCtx, tabs: []*tab{{ctx: tabCtx}}, tabCancel: tabCancel, allocCancel: allocCancel}
 
 	done := make(chan error, 1)
 	go func() { done <- s.Close() }()

@@ -36,6 +36,10 @@ include:
   - flows/login.yaml                       # merged before this file's hide, setup, beats
 hide:
   - ".dev-toolbar"                         # CSS selectors hidden during capture
+clock: {start: "2026-06-01T10:00:00Z"}   # optional page clock, see "Clock and Auth"
+auth:                                      # optional, see "Clock and Auth"
+  headers: {Authorization: "Bearer ${DEMO_TOKEN}"}
+  storageState: .reel-auth.json
 setup:                                     # executed off-camera before recording starts
   - goto: /tasks
 beats:
@@ -68,11 +72,18 @@ beats:
 
 ### `include` Files
 
-Included YAML files may contain only `theme`, `include`, `hide`, `setup`, and `beats`. `reel` resolves include paths relative to the declaring YAML file, merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+Included YAML files may contain only `theme`, `include`, `hide`, `clock`, `auth`, `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, and only one file can set `auth`. `reel` merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
 
 ### Theme Customization
 
 Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#09090b"`, `text: "#f8fafc"`). Precedence: `scene.yaml` > `~/.reel/config.yaml` (`reel config theme`) > default. When recording a project with a distinct brand color in its CSS or Tailwind config, you may set `theme.accent` to match it.
+
+### Clock and Auth
+
+- `clock: {start: <RFC 3339 time>}` sets the page clock before the first load of the scene `url`. The clock replaces `Date`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, and `performance.now` in each page. It starts at `start` and then runs at normal speed. Use it for dates and times that must be the same in each recording.
+- `auth` sets the login state before the first load of the scene `url`:
+  - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. Requests to other origins do not get them. The scene `url` must use `http` or `https`. A value can contain `${VAR}`. `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. If `VAR` is not set or is empty, the scene fails before Chrome starts. A header can send any of these variables to the origin, so run only scenes that you trust. `reel` does not print the header values. With `--attach`, the other tabs of that Chrome also get the headers on requests to the origin while `reel` runs.
+  - `storageState` is a Playwright storage state file (`cookies` and `origins[].localStorage`). `reel` sets the cookies and the localStorage before the first load. Chrome keeps the cookies in its profile after the run: in `~/.reel/chrome`, or with `--attach`, in the profile of that Chrome. Do not commit the storage state file.
 
 ### Locators
 
@@ -141,9 +152,17 @@ Each action item must set **exactly one** operation:
   If the time ends, the action fails with the last failed condition, for example `is covered by <div#backdrop>`. For longer loads, use `wait`.
 - **Waiting & Assertions**:
   - `wait: {<inline Locator>, url: "/tasks", hidden: false, timeout: 10s}`
+  - `wait: {js: "window.chartReady", timeout: 10s}` waits until the JavaScript expression is truthy in the top document. `reel` waits for a promise. An exception does not stop the wait; on timeout the error shows the last exception.
+  - `wait: {response: "/api/data", status: 200, timeout: 10s}` waits for a response whose URL matches like `url`. `status` is optional. A response counts when it arrived after the start of the previous action, so put `wait` directly after the action that sends the request.
+  - `js` and `response` cannot be combined with a locator, `url`, or each other.
   - `pause: 500ms` (Go duration string: `ms`, `s`, `m`)
   - `expect: {<inline Locator>, url: "/tasks", hidden: false, value: "Open work"}`
   - `expect` does not wait. It fails at once when the condition is false.
+- **Clock**: `clock: {advance: 60s}` moves the page clock forward and runs, in time order, each timer that comes due. For example, a chart that adds a point every 10s gets 6 points at once. The scene must set `clock`. The advance applies to the top document of the active tab; an iframe gets the new time when it loads again.
+- **Tabs**:
+  - `tab: {url: "/report"}` waits up to 10s for a tab whose URL matches like `url`, and makes it the active tab. When several tabs match, `reel` uses the first one in the order they opened. Actions, the cursor overlay, and the recording then use that tab. Tabs that the scene opens, such as a `target="_blank"` link or `window.open`, count.
+  - `tab: {index: 1}` makes the first tab active again. Index 2 and higher are the new tabs, in the order they opened. When a tab closes, the tabs after it move down by one.
+  - A tab keeps its page state between switches. When the scene sets `clock`, `reel` reloads a new tab the first time it becomes active, so that the clock starts before the page scripts.
 - **Native Dialogs** (`alert`, `confirm`, `prompt`, `beforeunload`):
   - `dialog: {accept: true}` accepts the next dialog. `dialog: {accept: false}` dismisses it.
   - `dialog: {accept: true, text: "answer"}` types `answer` into a `prompt`.

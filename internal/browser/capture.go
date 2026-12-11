@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"os"
@@ -60,13 +61,21 @@ func startScreencastRecorder(ctx context.Context, sess *Session, framesDir strin
 		framesDir:  framesDir,
 		results:    results,
 		activeBeat: -1,
-		evDone:     make(chan struct{}),
 	}
+	if err := rec.attach(ctx); err != nil {
+		return nil, err
+	}
+	sess.screencast = rec
+	return rec, nil
+}
 
-	evCtx, cancelEvs := sess.bindContext(ctx)
-	rec.cancelEvs = cancelEvs
+// attach starts the screencast of the active tab.
+func (r *screencastRecorder) attach(ctx context.Context) error {
+	evCtx, cancelEvs := r.sess.bindContext(ctx)
+	r.cancelEvs = cancelEvs
+	r.evDone = make(chan struct{})
 	evs := chromedp.Events(evCtx, page.ScreencastFrame)
-	go rec.eventLoop(evs)
+	go r.eventLoop(evCtx, evs)
 
 	quality := int64(93)
 	if _, err := call(evCtx, page.StartScreencast, page.StartScreencastParams{
@@ -76,10 +85,26 @@ func startScreencastRecorder(ctx context.Context, sess *Session, framesDir strin
 		MaxHeight: ViewportHeight,
 	}); err != nil {
 		cancelEvs()
-		<-rec.evDone
-		return nil, fmt.Errorf("start screencast: %w", err)
+		<-r.evDone
+		return fmt.Errorf("start screencast: %w", err)
 	}
-	return rec, nil
+	return nil
+}
+
+// detach stops the screencast of the active tab and its frame events. A tab that closed, such as
+// a popup that closed itself, has no screencast left to stop.
+func (r *screencastRecorder) detach() error {
+	_, err := call(r.sess.ctx, page.StopScreencast, cdp.Empty{})
+	if errors.Is(err, chromedp.ErrTargetDetached) {
+		err = nil
+	}
+	time.Sleep(150 * time.Millisecond)
+	r.cancelEvs()
+	<-r.evDone
+	if err != nil {
+		return fmt.Errorf("stop screencast: %w", err)
+	}
+	return nil
 }
 
 func (r *screencastRecorder) recordWriteErr(err error) {
@@ -93,7 +118,7 @@ func (r *screencastRecorder) recordWriteErr(err error) {
 	r.mu.Unlock()
 }
 
-func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, error]) {
+func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[page.EventScreencastFrame, error]) {
 	defer close(r.evDone)
 	for f, err := range evs {
 		if err != nil {
@@ -101,7 +126,7 @@ func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, 
 		}
 		go func(sid int64) {
 			// Chrome sends no new frames until the last one is acked.
-			_, err := call(r.sess.ctx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
+			_, err := call(tabCtx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
 			if err == nil {
 				return
 			}
@@ -175,12 +200,8 @@ func (r *screencastRecorder) stop() error {
 	r.activeBeat = -1
 	r.mu.Unlock()
 
-	if _, err := call(r.sess.ctx, page.StopScreencast, cdp.Empty{}); err != nil {
-		r.recordWriteErr(fmt.Errorf("stop screencast: %w", err))
-	}
-	time.Sleep(150 * time.Millisecond)
-	r.cancelEvs()
-	<-r.evDone
+	r.sess.screencast = nil
+	r.recordWriteErr(r.detach())
 	r.writeWG.Wait()
 
 	r.mu.Lock()
@@ -394,6 +415,18 @@ func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func
 func (s *Session) runSetup(ctx context.Context, sc *scene.Scene) error {
 	if sc.URL != "" {
 		s.SetBaseURL(sc.URL)
+		if err := s.applyAuth(ctx); err != nil {
+			return err
+		}
+		if sc.Clock != nil {
+			start, err := sc.Clock.StartTime()
+			if err != nil {
+				return err
+			}
+			if err := s.installClock(start); err != nil {
+				return err
+			}
+		}
 		if err := s.checkDialog(s.Navigate(ctx, sc.URL)); err != nil {
 			return fmt.Errorf("initial navigation: %w", err)
 		}

@@ -1,11 +1,13 @@
 package browser
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -28,18 +30,19 @@ type pageWatch struct {
 	console    []string
 	exceptions []string
 	responses  []string
+	seen       []seenResponse // every response, for wait.response
 }
 
-func (s *Session) startPageWatch() error {
+func (s *Session) startPageWatch(tabCtx context.Context) error {
 	w := s.watch
-	return chromedp.Listen(s.ctx, func(ev any) {
+	return chromedp.Listen(tabCtx, func(ev any) {
 		switch e := ev.(type) {
 		case *page.EventJavascriptDialogOpening:
 			params := w.answerDialog(e)
 			// The listener runs on the goroutine that reads CDP messages, so it must not wait
 			// for the reply of a command.
 			go func() {
-				if _, err := call(s.ctx, page.HandleJavaScriptDialog, params); err != nil {
+				if _, err := call(tabCtx, page.HandleJavaScriptDialog, params); err != nil {
 					w.setDialogErr(fmt.Errorf("answer %s dialog %q: %w", e.Type, e.Message, err))
 				}
 			}()
@@ -50,6 +53,7 @@ func (s *Session) startPageWatch() error {
 		case *cdpruntime.EventExceptionThrown:
 			w.add(&w.exceptions, formatException(e.ExceptionDetails))
 		case *network.EventResponseReceived:
+			w.addSeen(seenResponse{url: e.Response.URL, status: e.Response.Status, at: time.Now()})
 			if e.Response.Status >= 400 {
 				w.add(&w.responses, fmt.Sprintf("%d %s", e.Response.Status, e.Response.URL))
 			}
@@ -173,4 +177,35 @@ func (s *Session) checkDialog(err error) error {
 		return dErr
 	}
 	return err
+}
+
+// seenLimit is how many recent responses wait.response can match.
+const seenLimit = 500
+
+type seenResponse struct {
+	url    string
+	status int64
+	at     time.Time
+}
+
+func (w *pageWatch) addSeen(r seenResponse) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.seen) == seenLimit {
+		w.seen = w.seen[1:]
+	}
+	w.seen = append(w.seen, r)
+}
+
+// sawResponse reports whether a response whose URL matches pattern, with status when it is not
+// zero, arrived after since.
+func (w *pageWatch) sawResponse(pattern string, status int, since time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, r := range w.seen {
+		if !r.at.Before(since) && urlMatches(r.url, pattern) && (status == 0 || r.status == int64(status)) {
+			return true
+		}
+	}
+	return false
 }

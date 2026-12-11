@@ -30,6 +30,7 @@ type ActionHooks struct {
 // RunAction executes a single scene.Action in the active session. An unexpected native
 // dialog that opened during the action fails it.
 func (s *Session) RunAction(ctx context.Context, a scene.Action, hooks ActionHooks) error {
+	s.prevActionStart, s.actionStart = s.actionStart, time.Now()
 	return s.checkDialog(s.runAction(ctx, a, hooks))
 }
 
@@ -43,6 +44,10 @@ func (s *Session) runAction(ctx context.Context, a scene.Action, hooks ActionHoo
 		return s.reload(ctx)
 	case a.Wait != nil:
 		return s.runWait(ctx, *a.Wait)
+	case a.Clock != nil:
+		return s.runClock(ctx, *a.Clock)
+	case a.Tab != nil:
+		return s.runTab(ctx, *a.Tab)
 	case a.Pause != nil:
 		return sleepCtx(ctx, a.Pause.Duration)
 	case a.Expect != nil:
@@ -423,6 +428,7 @@ func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
 }
 
 func (s *Session) runWait(ctx context.Context, w scene.WaitAction) error {
+	since := s.prevActionStart
 	timeout := 10 * time.Second
 	if w.Timeout != nil {
 		timeout = w.Timeout.Duration
@@ -430,7 +436,7 @@ func (s *Session) runWait(ctx context.Context, w scene.WaitAction) error {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		err := s.checkCondition(ctx, w.Locator, w.URL, w.Hidden, nil)
+		err := s.checkWait(ctx, w, since, deadline)
 		if err == nil {
 			return nil
 		}
@@ -554,4 +560,48 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// checkWait checks the condition of w once. A response condition counts the responses that
+// arrived after since. A js condition gets at most until deadline, because its promise can
+// stay pending.
+func (s *Session) checkWait(ctx context.Context, w scene.WaitAction, since, deadline time.Time) error {
+	switch {
+	case w.JS != "":
+		return s.checkJS(ctx, w.JS, min(cdpTimeout, max(time.Until(deadline), 50*time.Millisecond)))
+	case w.Response != "":
+		if s.watch.sawResponse(w.Response, w.Status, since) {
+			return nil
+		}
+		if w.Status != 0 {
+			return fmt.Errorf("no %d response for %q", w.Status, w.Response)
+		}
+		return fmt.Errorf("no response for %q", w.Response)
+	default:
+		return s.checkCondition(ctx, w.Locator, w.URL, w.Hidden, nil)
+	}
+}
+
+// checkJS evaluates expr in the top document within limit and returns an error unless its
+// value, awaited when it is a promise, is truthy.
+func (s *Session) checkJS(ctx context.Context, expr string, limit time.Duration) error {
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	await := true
+	res, err := callWithin(callCtx, limit, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+		// The line break ends a trailing // comment of expr.
+		Expression:    "(async () => !!(await (" + expr + "\n)))()",
+		AwaitPromise:  &await,
+		ReturnByValue: &await,
+	})
+	if err != nil {
+		return fmt.Errorf("evaluate js %q: %w", expr, err)
+	}
+	if res.ExceptionDetails != nil {
+		return fmt.Errorf("js %q threw: %s", expr, exceptionText(res.ExceptionDetails))
+	}
+	if string(res.Result.Value) != "true" {
+		return fmt.Errorf("js %q is falsy", expr)
+	}
+	return nil
 }

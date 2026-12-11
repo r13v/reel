@@ -200,6 +200,44 @@ beats:
 	}
 }
 
+func TestIncludeClockAndAuth(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, filepath.Join(dir, "auth"), "auth.yaml", "auth: {headers: {X-Token: \"${TOKEN}\"}, storageState: state.json}\n")
+	scenePath := writeTempFile(t, dir, "main.yaml", `
+url: http://localhost:3000
+include: [auth/auth.yaml]
+clock: {start: "2026-06-01T10:00:00Z"}
+beats:
+  - do:
+      - clock: {advance: 60s}
+      - wait: {response: /api/data, status: 200}
+      - wait: {js: "window.ready"}
+      - tab: {index: 2}
+`)
+	sc, err := Load(scenePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "auth", "state.json"); sc.Auth.StorageState != want {
+		t.Fatalf("storageState = %q, want %q (relative to the include)", sc.Auth.StorageState, want)
+	}
+	if sc.Auth.Headers["X-Token"] != "${TOKEN}" || sc.Clock.Start != "2026-06-01T10:00:00Z" {
+		t.Fatalf("auth/clock not loaded: %+v %+v", sc.Auth, sc.Clock)
+	}
+
+	writeTempFile(t, dir, "clock.yaml", "clock: {start: \"2026-06-01T10:00:00Z\"}\n")
+	dupPath := writeTempFile(t, dir, "dup.yaml", `
+url: http://localhost:3000
+include: [clock.yaml]
+clock: {start: "2026-06-01T10:00:00Z"}
+beats:
+  - duration: 1s
+`)
+	if _, err := Load(dupPath); err == nil || !strings.Contains(err.Error(), "clock is set in more than one file") {
+		t.Fatalf("expected duplicate clock error, got: %v", err)
+	}
+}
+
 func TestIncludeRejectsUnknownTopLevelFields(t *testing.T) {
 	dir := t.TempDir()
 	writeTempFile(t, dir, "inc.yaml", "url: http://localhost:3000\n")
@@ -370,6 +408,78 @@ beats:
       - wait: {css: .toast, last: true, hidden: true}
 `,
 			wantErr: "hidden counts every match",
+		},
+		{
+			name: "clock start not RFC 3339",
+			yaml: `
+url: http://localhost:3000
+clock: {start: "June 1"}
+beats:
+  - duration: 1s
+`,
+			wantErr: "clock.start must be an RFC 3339 time",
+		},
+		{
+			name: "auth headers on a file url",
+			yaml: `
+url: file:///tmp/a.html
+auth: {headers: {Authorization: x}}
+beats:
+  - duration: 1s
+`,
+			wantErr: "auth.headers needs an http or https scene url",
+		},
+		{
+			name: "wait js with a locator",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - do:
+      - wait: {js: "window.ready", css: "#a"}
+`,
+			wantErr: "js and response each go alone",
+		},
+		{
+			name: "wait status without response",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - do:
+      - wait: {css: "#a", status: 200}
+`,
+			wantErr: "wait.status needs wait.response",
+		},
+		{
+			name: "tab with url and index",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - do:
+      - tab: {url: /a, index: 2}
+`,
+			wantErr: "specify either url or index",
+		},
+		{
+			name: "clock action without a scene clock",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - do:
+      - skip:
+          - clock: {advance: 1s}
+`,
+			wantErr: "clock action needs a scene clock",
+		},
+		{
+			name: "clock advance missing",
+			yaml: `
+url: http://localhost:3000
+clock: {start: "2026-06-01T10:00:00Z"}
+beats:
+  - do:
+      - clock: {}
+`,
+			wantErr: "clock.advance must be positive",
 		},
 		{
 			name: "position with both pairs",
