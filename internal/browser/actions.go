@@ -286,9 +286,11 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 	defer cancel()
 
 	// Show keystroke HUD on screen before dispatching so it's captured in video.
-	_, _ = call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+	if _, err := call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, kd.HUD),
-	})
+	}); err != nil {
+		return fmt.Errorf("show key HUD: %w", err)
+	}
 	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
 		return err
 	}

@@ -100,7 +100,17 @@ func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, 
 			return
 		}
 		go func(sid int64) {
-			_, _ = call(r.sess.ctx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
+			// Chrome sends no new frames until the last one is acked.
+			_, err := call(r.sess.ctx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
+			if err == nil {
+				return
+			}
+			r.mu.Lock()
+			stopped := r.stopped
+			r.mu.Unlock()
+			if !stopped {
+				r.recordWriteErr(fmt.Errorf("ack screencast frame: %w", err))
+			}
 		}(f.SessionID)
 
 		metaTS := f.Metadata.Timestamp.Float64()
@@ -165,7 +175,9 @@ func (r *screencastRecorder) stop() error {
 	r.activeBeat = -1
 	r.mu.Unlock()
 
-	_, _ = call(r.sess.ctx, page.StopScreencast, cdp.Empty{})
+	if _, err := call(r.sess.ctx, page.StopScreencast, cdp.Empty{}); err != nil {
+		r.recordWriteErr(fmt.Errorf("stop screencast: %w", err))
+	}
 	time.Sleep(150 * time.Millisecond)
 	r.cancelEvs()
 	<-r.evDone
