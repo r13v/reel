@@ -12,7 +12,6 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
-	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
 )
@@ -44,7 +43,7 @@ func (s *Session) Release(el *Element) {
 	if el == nil || el.group == "" {
 		return
 	}
-	_, _ = chromedp.Call(s.ctx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
+	_, _ = call(s.ctx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
 		ObjectGroup: el.group,
 	})
 }
@@ -68,12 +67,19 @@ func nextObjectGroup() string {
 
 // Resolve locates exactly one visible element matching loc, or fails with candidate details.
 func (s *Session) Resolve(ctx context.Context, loc scene.Locator) (*Element, error) {
+	return s.resolve(ctx, loc, false)
+}
+
+// resolve locates exactly one element matching loc. With attached, the element (and the
+// within container) must be in the document but need not be visible, as a styled-away
+// <input type="file"> is. Otherwise it must be visible.
+func (s *Session) resolve(ctx context.Context, loc scene.Locator, attached bool) (*Element, error) {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
 	group := nextObjectGroup()
-	el, err := s.resolveWithGroup(callCtx, loc, group)
+	el, err := s.resolveWithGroup(callCtx, loc, group, attached)
 	if err != nil {
-		_, _ = chromedp.Call(callCtx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
+		_, _ = call(callCtx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
 			ObjectGroup: group,
 		})
 		return nil, err
@@ -88,12 +94,12 @@ func (s *Session) ResolveAllCount(ctx context.Context, loc scene.Locator) (int, 
 	defer cancel()
 	group := nextObjectGroup()
 	defer func() {
-		_, _ = chromedp.Call(callCtx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
+		_, _ = call(callCtx, cdpruntime.ReleaseObjectGroup, cdpruntime.ReleaseObjectGroupParams{
 			ObjectGroup: group,
 		})
 	}()
 
-	rootID, err := s.resolveRoot(callCtx, loc.Within, group)
+	rootID, err := s.resolveRoot(callCtx, loc.Within, group, false)
 	if err != nil {
 		if errors.Is(err, errZeroVisible) {
 			return 0, nil
@@ -101,28 +107,28 @@ func (s *Session) ResolveAllCount(ctx context.Context, loc scene.Locator) (int, 
 		return 0, err
 	}
 	if loc.Role != "" {
-		cands, err := s.queryByRole(callCtx, rootID, loc, group)
+		cands, err := s.queryByRole(callCtx, rootID, loc, group, false)
 		if err != nil {
 			return 0, err
 		}
 		return len(cands), nil
 	}
-	_, metas, err := s.queryByDOM(callCtx, rootID, loc, group)
+	_, metas, err := s.queryByDOM(callCtx, rootID, loc, group, false)
 	if err != nil {
 		return 0, err
 	}
 	return len(metas), nil
 }
 
-func (s *Session) resolveRoot(callCtx context.Context, within *scene.Locator, group string) (cdpruntime.RemoteObjectID, error) {
+func (s *Session) resolveRoot(callCtx context.Context, within *scene.Locator, group string, attached bool) (cdpruntime.RemoteObjectID, error) {
 	if within != nil {
-		parent, err := s.resolveWithGroup(callCtx, *within, group)
+		parent, err := s.resolveWithGroup(callCtx, *within, group, attached)
 		if err != nil {
 			return "", fmt.Errorf("within: %w", err)
 		}
 		return parent.ObjectID, nil
 	}
-	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+	res, err := call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression:  "document",
 		ObjectGroup: group,
 	})
@@ -140,14 +146,14 @@ type resolvedCandidate struct {
 	meta     candidateMeta
 }
 
-func (s *Session) resolveWithGroup(callCtx context.Context, loc scene.Locator, group string) (*Element, error) {
-	rootID, err := s.resolveRoot(callCtx, loc.Within, group)
+func (s *Session) resolveWithGroup(callCtx context.Context, loc scene.Locator, group string, attached bool) (*Element, error) {
+	rootID, err := s.resolveRoot(callCtx, loc.Within, group, attached)
 	if err != nil {
 		return nil, err
 	}
 
 	if loc.Role != "" {
-		cands, err := s.queryByRole(callCtx, rootID, loc, group)
+		cands, err := s.queryByRole(callCtx, rootID, loc, group, attached)
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +161,7 @@ func (s *Session) resolveWithGroup(callCtx context.Context, loc scene.Locator, g
 		for i, c := range cands {
 			metas[i] = c.meta
 		}
-		idx, err := pickCandidateIndex(loc, metas)
+		idx, err := pickCandidateIndex(loc, metas, attached)
 		if err != nil {
 			return nil, err
 		}
@@ -168,16 +174,16 @@ func (s *Session) resolveWithGroup(callCtx context.Context, loc scene.Locator, g
 		}, nil
 	}
 
-	arrObjID, metas, err := s.queryByDOM(callCtx, rootID, loc, group)
+	arrObjID, metas, err := s.queryByDOM(callCtx, rootID, loc, group, attached)
 	if err != nil {
 		return nil, err
 	}
-	idx, err := pickCandidateIndex(loc, metas)
+	idx, err := pickCandidateIndex(loc, metas, attached)
 	if err != nil {
 		return nil, err
 	}
 
-	elemRes, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	elemRes, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            arrObjID,
 		FunctionDeclaration: `function(i) { return this[i]; }`,
 		Arguments:           []*cdpruntime.CallArgument{{Value: mustJSON(idx)}},
@@ -198,8 +204,8 @@ func (s *Session) resolveWithGroup(callCtx context.Context, loc scene.Locator, g
 	}, nil
 }
 
-func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteObjectID, loc scene.Locator, group string) ([]resolvedCandidate, error) {
-	axRes, err := chromedp.Call(callCtx, accessibility.QueryAXTree, accessibility.QueryAXTreeParams{
+func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteObjectID, loc scene.Locator, group string, attached bool) ([]resolvedCandidate, error) {
+	axRes, err := call(callCtx, accessibility.QueryAXTree, accessibility.QueryAXTreeParams{
 		ObjectID:       rootID,
 		Role:           loc.Role,
 		AccessibleName: loc.Name,
@@ -219,7 +225,7 @@ func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteO
 		}
 		seen[node.BackendDOMNodeID] = true
 
-		domRes, err := chromedp.Call(callCtx, dom.ResolveNode, dom.ResolveNodeParams{
+		domRes, err := call(callCtx, dom.ResolveNode, dom.ResolveNodeParams{
 			BackendNodeID: node.BackendDOMNodeID,
 			ObjectGroup:   group,
 		})
@@ -227,10 +233,10 @@ func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteO
 			continue
 		}
 
-		metaRes, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		metaRes, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID:            domRes.Object.ObjectID,
 			FunctionDeclaration: jsInspectSingleElement,
-			Arguments:           []*cdpruntime.CallArgument{{Value: specJSON}},
+			Arguments:           []*cdpruntime.CallArgument{{Value: specJSON}, {Value: mustJSON(attached)}},
 			ReturnByValue:       &retByVal,
 		})
 		if err != nil || metaRes.ExceptionDetails != nil || metaRes.Result == nil {
@@ -240,7 +246,7 @@ func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteO
 		if err := json.Unmarshal(metaRes.Result.Value, &meta); err != nil {
 			continue
 		}
-		if meta.Visible && meta.Match {
+		if meta.Match {
 			out = append(out, resolvedCandidate{
 				objectID: domRes.Object.ObjectID,
 				meta:     meta,
@@ -250,12 +256,12 @@ func (s *Session) queryByRole(callCtx context.Context, rootID cdpruntime.RemoteO
 	return out, nil
 }
 
-func (s *Session) queryByDOM(callCtx context.Context, rootID cdpruntime.RemoteObjectID, loc scene.Locator, group string) (cdpruntime.RemoteObjectID, []candidateMeta, error) {
+func (s *Session) queryByDOM(callCtx context.Context, rootID cdpruntime.RemoteObjectID, loc scene.Locator, group string, attached bool) (cdpruntime.RemoteObjectID, []candidateMeta, error) {
 	specJSON := mustJSON(loc)
-	arrRes, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	arrRes, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            rootID,
 		FunctionDeclaration: jsQueryDOMCandidates,
-		Arguments:           []*cdpruntime.CallArgument{{Value: specJSON}},
+		Arguments:           []*cdpruntime.CallArgument{{Value: specJSON}, {Value: mustJSON(attached)}},
 		ObjectGroup:         group,
 	})
 	if err != nil {
@@ -266,7 +272,7 @@ func (s *Session) queryByDOM(callCtx context.Context, rootID cdpruntime.RemoteOb
 	}
 
 	retByVal := true
-	metaRes, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	metaRes, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            arrRes.Result.ObjectID,
 		FunctionDeclaration: jsDescribeCandidateArray,
 		ReturnByValue:       &retByVal,
@@ -284,21 +290,28 @@ func (s *Session) queryByDOM(callCtx context.Context, rootID cdpruntime.RemoteOb
 	return arrRes.Result.ObjectID, metas, nil
 }
 
-func pickCandidateIndex(loc scene.Locator, metas []candidateMeta) (int, error) {
+func pickCandidateIndex(loc scene.Locator, metas []candidateMeta, attached bool) (int, error) {
+	kind := "visible"
+	if attached {
+		kind = "attached"
+	}
 	if loc.Nth != nil {
 		idx := *loc.Nth - 1
 		if idx < 0 || idx >= len(metas) {
-			return -1, fmt.Errorf("locator %s requested nth=%d, found %d visible element(s)%s",
-				formatLocator(loc), *loc.Nth, len(metas), formatCandidates(metas))
+			return -1, notReadyError{fmt.Errorf("locator %s requested nth=%d, found %d %s element(s)%s",
+				formatLocator(loc), *loc.Nth, len(metas), kind, formatCandidates(metas))}
 		}
 		return idx, nil
 	}
+	if len(metas) == 0 && attached {
+		return -1, notReadyError{fmt.Errorf("locator %s matched 0 attached elements", formatLocator(loc))}
+	}
 	if len(metas) == 0 {
-		return -1, fmt.Errorf("locator %s %w", formatLocator(loc), errZeroVisible)
+		return -1, notReadyError{fmt.Errorf("locator %s %w", formatLocator(loc), errZeroVisible)}
 	}
 	if len(metas) > 1 {
-		return -1, fmt.Errorf("locator %s matched %d visible elements (must match exactly 1; refine locator or set nth)%s",
-			formatLocator(loc), len(metas), formatCandidates(metas))
+		return -1, notReadyError{fmt.Errorf("locator %s matched %d %s elements (must match exactly 1; refine locator or set nth)%s",
+			formatLocator(loc), len(metas), kind, formatCandidates(metas))}
 	}
 	return 0, nil
 }
@@ -364,7 +377,7 @@ func mustJSON(v any) []byte {
 // CurrentRect reads el's current viewport bounding rect without scrolling.
 func (s *Session) CurrentRect(el *Element) (Rect, error) {
 	retByVal := true
-	res, err := chromedp.Call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	res, err := call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID: el.ObjectID,
 		FunctionDeclaration: `function() {
 			const r = this.getBoundingClientRect();
@@ -389,14 +402,10 @@ func (s *Session) CurrentRect(el *Element) (Rect, error) {
 // RefreshRect scrolls el into view if outside the viewport and returns its fresh bounding rect.
 func (s *Session) RefreshRect(el *Element) (Rect, error) {
 	retByVal := true
-	res, err := chromedp.Call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	res, err := call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID: el.ObjectID,
-		FunctionDeclaration: `function() {
-			let r = this.getBoundingClientRect();
-			if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth) {
-				this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-				r = this.getBoundingClientRect();
-			}
+		FunctionDeclaration: `function() {` + jsScrollIntoViewIfOutside + `
+			const r = this.getBoundingClientRect();
 			return { x: r.x, y: r.y, w: r.width, h: r.height };
 		}`,
 		ReturnByValue: &retByVal,
@@ -415,6 +424,16 @@ func (s *Session) RefreshRect(el *Element) (Rect, error) {
 	return rect, nil
 }
 
+// jsScrollIntoViewIfOutside centers this element in the view when part of it is outside the viewport.
+const jsScrollIntoViewIfOutside = `
+	{
+		const r = this.getBoundingClientRect();
+		if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth) {
+			this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+		}
+	}
+`
+
 const jsLocatorHelpers = `
 const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
 const isOverlay = (el) => {
@@ -425,6 +444,7 @@ const isOverlay = (el) => {
 	}
 	return false;
 };
+const isAttached = (el) => !!el && el.nodeType === 1 && el.isConnected && !isOverlay(el);
 const isVisible = (el) => {
 	if (!el || el.nodeType !== 1 || !el.isConnected || isOverlay(el)) return false;
 	if (el.closest('[data-demo-hide]')) return false;
@@ -432,7 +452,7 @@ const isVisible = (el) => {
 	while (cur && cur.nodeType === 1) {
 		if (cur.hidden) return false;
 		const st = getComputedStyle(cur);
-		if (st.display === 'none' || st.visibility === 'hidden' || st.visibility === 'collapse' || parseFloat(st.opacity) === 0) return false;
+		if (st.display === 'none' || st.visibility === 'hidden' || st.visibility === 'collapse') return false;
 		cur = cur.parentElement;
 	}
 	const r = el.getBoundingClientRect();
@@ -473,10 +493,10 @@ const matchesExtra = (el, spec) => {
 };
 `
 
-const jsInspectSingleElement = `function(spec) {` + jsLocatorHelpers + `
+const jsInspectSingleElement = `function(spec, attached) {` + jsLocatorHelpers + `
 	const el = this;
 	if (!el || el.nodeType !== 1) return { visible: false, match: false };
-	const vis = isVisible(el);
+	const vis = attached ? isAttached(el) : isVisible(el);
 	const r = el.getBoundingClientRect();
 	return {
 		visible: vis,
@@ -487,7 +507,8 @@ const jsInspectSingleElement = `function(spec) {` + jsLocatorHelpers + `
 	};
 }`
 
-const jsQueryDOMCandidates = `function(spec) {` + jsLocatorHelpers + `
+const jsQueryDOMCandidates = `function(spec, attached) {` + jsLocatorHelpers + `
+	const shown = (el) => attached ? isAttached(el) : isVisible(el);
 	const root = this;
 	const doc = root.nodeType === 9 ? root : root.ownerDocument;
 	const dedup = (list) => {
@@ -526,14 +547,14 @@ const jsQueryDOMCandidates = `function(spec) {` + jsLocatorHelpers + `
 	} else if (spec.Text) {
 		const target = norm(spec.Text);
 		const all = Array.from(root.querySelectorAll('*')).filter(el => {
-			if (!isVisible(el)) return false;
+			if (!shown(el)) return false;
 			return norm(el.innerText || el.textContent || '') === target;
 		});
 		// Keep deepest matching elements so ancestors containing the same text do not cause ambiguity.
 		pool = all.filter(el => !all.some(other => other !== el && el.contains(other)));
 	}
 
-	return dedup(pool).filter(el => isVisible(el) && matchesExtra(el, spec));
+	return dedup(pool).filter(el => shown(el) && matchesExtra(el, spec));
 }`
 
 const jsDescribeCandidateArray = `function() {` + jsLocatorHelpers + `

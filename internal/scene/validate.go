@@ -263,6 +263,7 @@ func actionOperations(a Action) []string {
 		{"drag", a.Drag != nil},
 		{"scroll", a.Scroll != nil},
 		{"upload", a.Upload != nil},
+		{"dialog", a.Dialog != nil},
 		{"wait", a.Wait != nil},
 		{"pause", a.Pause != nil},
 		{"expect", a.Expect != nil},
@@ -296,6 +297,11 @@ func validateAction(a Action, allowSkip bool) error {
 		return validateWaitAction(*a.Wait)
 	case "expect":
 		return validateExpectAction(*a.Expect)
+	case "dialog":
+		if a.Dialog.Text != nil && !a.Dialog.Accept {
+			return errors.New("dialog.text needs accept: true")
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported action %q", set[0])
 	}

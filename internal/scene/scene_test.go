@@ -116,6 +116,7 @@ beats:
           - pause: 1s
           - wait: {css: ".spinner", hidden: true}
       - js: "window.scrollTo(0, 0)"
+      - dialog: {accept: true, text: "confirm-name"}
     camera:
       zoom: {css: "#panel", scale: 1.8}
       highlight: {testid: row-1}
@@ -134,6 +135,9 @@ beats:
 	}
 	if s.Beats[0].Duration.Duration != 2500*time.Millisecond {
 		t.Fatalf("expected 2.5s duration, got %v", s.Beats[0].Duration.Duration)
+	}
+	if d := s.Beats[2].Do[19].Dialog; d == nil || !d.Accept || *d.Text != "confirm-name" {
+		t.Fatalf("expected dialog accept with text, got %+v", d)
 	}
 	uploadPath := s.Beats[2].Do[13].Upload.Files[0]
 	if !filepath.IsAbs(uploadPath) || filepath.Base(uploadPath) != "fixture.txt" {
@@ -326,6 +330,18 @@ beats:
     duration: 2s
 `,
 			wantErr: "card.kind",
+		},
+		{
+			name: "dialog text without accept rejected",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - dialog: {text: x}
+`,
+			wantErr: "dialog.text needs accept: true",
 		},
 		{
 			name: "nested skip rejected",

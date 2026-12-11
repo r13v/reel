@@ -311,13 +311,13 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 	}
 
 	targetID := chromedp.FromContext(tabCtx).Target.TargetID
-	win, err := chromedp.CallBrowser(tabCtx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
+	win, err := callBrowser(tabCtx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
 		TargetID: targetID,
 	})
 	if err != nil {
 		return fmt.Errorf("get window for slide tab: %w", err)
 	}
-	if _, err := chromedp.CallBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
+	if _, err := callBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
 		WindowID: win.WindowID,
 		Width:    ViewportWidth,
 		Height:   ViewportHeight,
@@ -326,25 +326,25 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 	}
 
 	if transparent {
-		if _, err := chromedp.Call(tabCtx, setTransparentBG, setTransparentBGParams{
+		if _, err := call(tabCtx, setTransparentBG, setTransparentBGParams{
 			Color: transparentRGBA{R: 0, G: 0, B: 0, A: 0},
 		}); err != nil {
 			return fmt.Errorf("set transparent background: %w", err)
 		}
 	}
 
-	ft, err := chromedp.Call(tabCtx, page.GetFrameTree, cdp.Empty{})
+	ft, err := call(tabCtx, page.GetFrameTree, cdp.Empty{})
 	if err != nil {
 		return fmt.Errorf("get slide frame tree: %w", err)
 	}
-	if _, err := chromedp.Call(tabCtx, page.SetDocumentContent, page.SetDocumentContentParams{
+	if _, err := call(tabCtx, page.SetDocumentContent, page.SetDocumentContentParams{
 		FrameID: ft.FrameTree.Frame.ID,
 		HTML:    htmlContent,
 	}); err != nil {
 		return fmt.Errorf("set slide HTML: %w", err)
 	}
 
-	shot, err := chromedp.Call(tabCtx, page.CaptureScreenshot, page.CaptureScreenshotParams{
+	shot, err := call(tabCtx, page.CaptureScreenshot, page.CaptureScreenshotParams{
 		Format: page.CaptureScreenshotFormatPng,
 	})
 	if err != nil {

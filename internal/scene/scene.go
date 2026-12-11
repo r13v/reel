@@ -133,6 +133,7 @@ type Action struct {
 	Drag     *DragAction   `yaml:"drag,omitempty"`
 	Scroll   *ScrollAction `yaml:"scroll,omitempty"`
 	Upload   *UploadAction `yaml:"upload,omitempty"`
+	Dialog   *DialogAction `yaml:"dialog,omitempty"`
 	Wait     *WaitAction   `yaml:"wait,omitempty"`
 	Pause    *Duration     `yaml:"pause,omitempty"`
 	Expect   *ExpectAction `yaml:"expect,omitempty"`
@@ -196,6 +197,13 @@ type ScrollAction struct {
 type UploadAction struct {
 	Into  Locator  `yaml:"into"`
 	Files []string `yaml:"files"`
+}
+
+// DialogAction accepts or dismisses the next native JavaScript dialog (alert, confirm,
+// prompt) of the same beat or setup. Text is the answer to a prompt and needs Accept.
+type DialogAction struct {
+	Accept bool    `yaml:"accept,omitempty"`
+	Text   *string `yaml:"text,omitempty"`
 }
 
 // WaitAction waits for an element (inline Locator) or URL match.

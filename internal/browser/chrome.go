@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,4 +190,43 @@ func parseSingletonPID(linkTarget string) (int, bool) {
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// disablePasswordManager turns off the Chrome password manager in the profile at
+// profileDir before Chrome starts. Its browser-level dialogs, such as "Change your
+// password" after a login with a leaked test password, do not show in screenshots,
+// but they take the next click.
+func disablePasswordManager(profileDir string) error {
+	path := filepath.Join(profileDir, "Default", "Preferences")
+	prefs := map[string]any{}
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if err := dec.Decode(&prefs); err != nil {
+			return fmt.Errorf("parse Chrome preferences %s: %w", path, err)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("read Chrome preferences: %w", err)
+	}
+	profile, _ := prefs["profile"].(map[string]any)
+	if profile == nil {
+		profile = map[string]any{}
+	}
+	profile["password_manager_leak_detection"] = false
+	prefs["profile"] = profile
+	prefs["credentials_enable_service"] = false
+
+	out, err := json.Marshal(prefs)
+	if err != nil {
+		return fmt.Errorf("encode Chrome preferences: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create Chrome profile: %w", err)
+	}
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		return fmt.Errorf("write Chrome preferences: %w", err)
+	}
+	return nil
 }

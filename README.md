@@ -142,7 +142,8 @@ reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
 reel update                             # update reel (Homebrew Cask or install.sh)
 reel skill                              # print full LLM-agent guide (SKILL.md)
 reel browser [url]                      # open ~/.reel/chrome visibly for login/setup
-reel preview [--attach] <scene.yaml>    # visible browser preview without TTS or recording
+reel preview [--attach] [--out <dir>] <scene.yaml>
+                                        # visible browser preview without TTS or recording
 reel record [--attach] [--out <dir>] <scene.yaml>
                                         # TTS -> capture -> render -> out/review/
 ```
@@ -169,6 +170,8 @@ Requires Go 1.27+ and `nasm` (for `x264`). On Linux, run `./scripts/build-ff.sh`
 ./scripts/build-ff.sh
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
 ```
+
+In a git worktree, run `mise run ff-from-main` to copy the `ffmpeg` binaries from the main checkout instead of building them again.
 
 </details>
 

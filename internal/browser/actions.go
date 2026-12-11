@@ -28,8 +28,13 @@ type ActionHooks struct {
 	OnSkipEnd   func()
 }
 
-// RunAction executes a single scene.Action in the active session.
+// RunAction executes a single scene.Action in the active session. An unexpected native
+// dialog that opened during the action fails it.
 func (s *Session) RunAction(ctx context.Context, a scene.Action, hooks ActionHooks) error {
+	return s.checkDialog(s.runAction(ctx, a, hooks))
+}
+
+func (s *Session) runAction(ctx context.Context, a scene.Action, hooks ActionHooks) error {
 	switch {
 	case a.Goto != "":
 		return s.Navigate(ctx, a.Goto)
@@ -46,7 +51,10 @@ func (s *Session) RunAction(ctx context.Context, a scene.Action, hooks ActionHoo
 	case len(a.Skip) > 0:
 		return s.runSkip(ctx, a.Skip, hooks)
 	case a.JS != "":
-		return s.runJS(a.JS)
+		return s.runJS(ctx, a.JS)
+	case a.Dialog != nil:
+		s.watch.armDialog(*a.Dialog)
+		return nil
 	default:
 		return s.runInputAction(ctx, a)
 	}
@@ -99,7 +107,7 @@ func (s *Session) runSkip(ctx context.Context, actions []scene.Action, hooks Act
 func (s *Session) goBack(ctx context.Context) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	hist, err := chromedp.Call(callCtx, page.GetNavigationHistory, cdp.Empty{})
+	hist, err := call(callCtx, page.GetNavigationHistory, cdp.Empty{})
 	if err != nil {
 		return fmt.Errorf("get navigation history: %w", err)
 	}
@@ -107,7 +115,7 @@ func (s *Session) goBack(ctx context.Context) error {
 		return fmt.Errorf("cannot go back: no previous history entry")
 	}
 	entry := hist.Entries[hist.CurrentIndex-1]
-	if _, err := chromedp.Call(callCtx, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{
+	if _, err := call(callCtx, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{
 		EntryID: entry.ID,
 	}); err != nil {
 		return fmt.Errorf("navigate back: %w", err)
@@ -121,7 +129,7 @@ func (s *Session) goBack(ctx context.Context) error {
 func (s *Session) reload(ctx context.Context) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	if _, err := chromedp.Call(callCtx, page.Reload, page.ReloadParams{}); err != nil {
+	if _, err := call(callCtx, page.Reload, page.ReloadParams{}); err != nil {
 		return fmt.Errorf("reload page: %w", err)
 	}
 	if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
@@ -152,7 +160,7 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 		e := 0.5 - math.Cos(u*math.Pi)/2 // cosine ease in-out
 		s.x = fx + (tx-fx)*e
 		s.y = fy + (ty-fy)*e
-		if _, err := chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 			Type: input.DispatchMouseEventTypeMouseMoved,
 			X:    s.x,
 			Y:    s.y,
@@ -167,20 +175,11 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 }
 
 func (s *Session) clickLocator(ctx context.Context, loc scene.Locator, clicks int) error {
-	el, err := s.Resolve(ctx, loc)
+	el, err := s.pointAt(ctx, loc, inputChecks)
 	if err != nil {
 		return err
 	}
-	defer s.Release(el)
-
-	rect, err := s.RefreshRect(el)
-	if err != nil {
-		return err
-	}
-	cx, cy := rect.Center()
-	if err := s.MoveTo(ctx, cx, cy, 0); err != nil {
-		return err
-	}
+	s.Release(el)
 	if err := sleepCtx(ctx, 120*time.Millisecond); err != nil {
 		return err
 	}
@@ -195,7 +194,7 @@ func (s *Session) clickLocator(ctx context.Context, loc scene.Locator, clicks in
 			if typ == input.DispatchMouseEventTypeMouseReleased {
 				buttons = 0
 			}
-			if _, err := chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 				Type:       typ,
 				X:          s.x,
 				Y:          s.y,
@@ -214,18 +213,12 @@ func (s *Session) clickLocator(ctx context.Context, loc scene.Locator, clicks in
 }
 
 func (s *Session) hoverLocator(ctx context.Context, loc scene.Locator) error {
-	el, err := s.Resolve(ctx, loc)
+	el, err := s.pointAt(ctx, loc, pointerChecks)
 	if err != nil {
 		return err
 	}
-	defer s.Release(el)
-
-	rect, err := s.RefreshRect(el)
-	if err != nil {
-		return err
-	}
-	cx, cy := rect.Center()
-	return s.MoveTo(ctx, cx, cy, 0)
+	s.Release(el)
+	return nil
 }
 
 func (s *Session) runMove(ctx context.Context, m scene.MoveAction) error {
@@ -246,7 +239,7 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 		if err != nil {
 			return err
 		}
-		res, callErr := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		res, callErr := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID: el.ObjectID,
 			FunctionDeclaration: `function() {
 				this.focus();
@@ -270,7 +263,7 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 		delay = t.Delay.Duration
 	}
 	for _, r := range t.Text {
-		if _, err := chromedp.Call(callCtx, input.InsertText, input.InsertTextParams{
+		if _, err := call(callCtx, input.InsertText, input.InsertTextParams{
 			Text: string(r),
 		}); err != nil {
 			return fmt.Errorf("insert text: %w", err)
@@ -293,7 +286,7 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 	defer cancel()
 
 	// Show keystroke HUD on screen before dispatching so it's captured in video.
-	_, _ = chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+	_, _ = call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, kd.HUD),
 	})
 	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
@@ -314,7 +307,7 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 		UnmodifiedText:        kd.Text,
 		Commands:              editingCommands(kd),
 	}
-	if _, err := chromedp.Call(callCtx, input.DispatchKeyEvent, down); err != nil {
+	if _, err := call(callCtx, input.DispatchKeyEvent, down); err != nil {
 		return fmt.Errorf("keyDown %q: %w", spec, err)
 	}
 	up := input.DispatchKeyEventParams{
@@ -324,7 +317,7 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 		Code:                  kd.Code,
 		WindowsVirtualKeyCode: kd.VK,
 	}
-	if _, err := chromedp.Call(callCtx, input.DispatchKeyEvent, up); err != nil {
+	if _, err := call(callCtx, input.DispatchKeyEvent, up); err != nil {
 		return fmt.Errorf("keyUp %q: %w", spec, err)
 	}
 	return sleepCtx(ctx, 220*time.Millisecond)
@@ -367,26 +360,17 @@ func macEditingCommand(kd scene.KeyChord) string {
 }
 
 func (s *Session) runSelect(ctx context.Context, sel scene.SelectAction) error {
-	el, err := s.Resolve(ctx, sel.In)
+	el, err := s.pointAt(ctx, sel.In, inputChecks)
 	if err != nil {
 		return err
 	}
 	defer s.Release(el)
 
-	rect, err := s.RefreshRect(el)
-	if err != nil {
-		return err
-	}
-	cx, cy := rect.Center()
-	if err := s.MoveTo(ctx, cx, cy, 0); err != nil {
-		return err
-	}
-
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
 
 	retByVal := true
-	res, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID: el.ObjectID,
 		FunctionDeclaration: `function(wantValue, wantLabel) {
 			if (this.tagName !== 'SELECT') return { ok: false, err: 'element is not a <select>' };
@@ -424,40 +408,21 @@ func (s *Session) runSelect(ctx context.Context, sel scene.SelectAction) error {
 }
 
 func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
-	fromEl, err := s.Resolve(ctx, d.From)
-	if err != nil {
-		return fmt.Errorf("drag.from: %w", err)
-	}
-	defer s.Release(fromEl)
-
-	if _, err := s.RefreshRect(fromEl); err != nil {
-		return err
-	}
-
-	toEl, err := s.Resolve(ctx, d.To)
+	toEl, err := s.waitActionable(ctx, d.To, pointerChecks)
 	if err != nil {
 		return fmt.Errorf("drag.to: %w", err)
 	}
 	defer s.Release(toEl)
 
-	toRect, err := s.RefreshRect(toEl)
+	fromEl, err := s.pointAt(ctx, d.From, pointerChecks)
 	if err != nil {
-		return err
+		return fmt.Errorf("drag.from: %w", err)
 	}
-	// Re-read fromEl's viewport coordinates in case scrolling toEl shifted the viewport.
-	fromRect, err := s.CurrentRect(fromEl)
-	if err != nil {
-		return err
-	}
-
-	fx, fy := fromRect.Center()
-	tx, ty := toRect.Center()
-	if err := s.MoveTo(ctx, fx, fy, 0); err != nil {
-		return err
-	}
+	s.Release(fromEl)
+	fx, fy := s.x, s.y
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	if _, err := chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+	if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 		Type:       input.DispatchMouseEventTypeMousePressed,
 		X:          s.x,
 		Y:          s.y,
@@ -470,6 +435,12 @@ func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
 	if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 		return err
 	}
+	// The start of a drag can shift the layout, so read the drop target box now.
+	toRect, err := s.CurrentRect(toEl)
+	if err != nil {
+		return err
+	}
+	tx, ty := toRect.Center()
 
 	steps := 25
 	for i := 1; i <= steps; i++ {
@@ -477,7 +448,7 @@ func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
 		e := 0.5 - math.Cos(u*math.Pi)/2
 		s.x = fx + (tx-fx)*e
 		s.y = fy + (ty-fy)*e
-		if _, err := chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 			Type:    input.DispatchMouseEventTypeMouseMoved,
 			X:       s.x,
 			Y:       s.y,
@@ -491,7 +462,7 @@ func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
 		}
 	}
 
-	if _, err := chromedp.Call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+	if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 		Type:       input.DispatchMouseEventTypeMouseReleased,
 		X:          s.x,
 		Y:          s.y,
@@ -509,12 +480,12 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 	defer cancel()
 	await := true
 	if sc.Target != nil {
-		el, err := s.Resolve(ctx, *sc.Target)
+		el, err := s.waitActionable(ctx, *sc.Target, actionChecks{})
 		if err != nil {
 			return err
 		}
 		defer s.Release(el)
-		res, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		res, err := callWithin(callCtx, longCDPTimeout, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID:            el.ObjectID,
 			FunctionDeclaration: smoothScrollJS,
 			AwaitPromise:        &await,
@@ -532,7 +503,7 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 		return nil
 	}
 
-	res, err := chromedp.Call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+	res, err := callWithin(callCtx, longCDPTimeout, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression:   fmt.Sprintf(`(%s).call(null, %d, %d)`, smoothScrollJS, sc.X, sc.Y),
 		AwaitPromise: &await,
 	})
@@ -601,7 +572,7 @@ func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
 		absFiles[i] = abs
 	}
 
-	el, err := s.Resolve(ctx, up.Into)
+	el, err := s.waitActionable(ctx, up.Into, actionChecks{attached: true})
 	if err != nil {
 		return fmt.Errorf("upload.into: %w", err)
 	}
@@ -609,7 +580,7 @@ func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
 
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	if _, err := chromedp.Call(callCtx, dom.SetFileInputFiles, dom.SetFileInputFilesParams{
+	if _, err := call(callCtx, dom.SetFileInputFiles, dom.SetFileInputFilesParams{
 		ObjectID: el.ObjectID,
 		Files:    absFiles,
 	}); err != nil {
@@ -650,7 +621,7 @@ func (s *Session) runExpect(ctx context.Context, e scene.ExpectAction) error {
 func (s *Session) checkCondition(ctx context.Context, loc scene.Locator, wantURL string, hidden bool, wantValue *string) error {
 	if wantURL != "" {
 		callCtx, cancel := s.bindContext(ctx)
-		cur, err := chromedp.Run(callCtx, chromedp.Evaluate[string](`window.location.href`))
+		cur, err := run(callCtx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[string](`window.location.href`))
 		cancel()
 		if err != nil {
 			return fmt.Errorf("read current URL: %w", err)
@@ -683,7 +654,7 @@ func (s *Session) checkCondition(ctx context.Context, loc scene.Locator, wantURL
 		callCtx, cancel := s.bindContext(ctx)
 		defer cancel()
 		retByVal := true
-		res, err := chromedp.Call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID: el.ObjectID,
 			FunctionDeclaration: `function() {
 				if ('value' in this && (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA' || this.tagName === 'SELECT')) {
@@ -721,9 +692,11 @@ func urlMatches(current, want string) bool {
 	return u.Path == want || u.RequestURI() == want
 }
 
-func (s *Session) runJS(expr string) error {
+func (s *Session) runJS(ctx context.Context, expr string) error {
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
 	await := true
-	res, err := chromedp.Call(s.ctx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
+	res, err := callWithin(callCtx, longCDPTimeout, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression:   expr,
 		AwaitPromise: &await,
 	})

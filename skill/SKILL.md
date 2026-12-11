@@ -7,7 +7,7 @@
 Run `reel` for the command list and `reel config` for the config flags.
 
 - `reel preview` and `reel record` validate the YAML scene before launching Chrome or calling a TTS provider.
-- By default, `reel` uses the persistent Chrome profile at `~/.reel/chrome` so login cookies carry over from `reel browser` to `reel record`. Only one Chrome process may use that profile at a time.
+- By default, `reel` uses the persistent Chrome profile at `~/.reel/chrome` so login cookies carry over from `reel browser` to `reel record`. Only one Chrome process may use that profile at a time. `reel` turns off the Chrome password manager in that profile, because its dialogs, such as "Change your password" after a login with a leaked test password, do not show in the video but take the next click. With `--attach`, turn off "Warn you if passwords are exposed" in the Chrome settings yourself.
 - `--attach` connects to the user's running Chrome instance. Enable `chrome://inspect/#remote-debugging` once in Chrome, and keep the recorded tab active during `reel record --attach`.
 - Outputs in `<out>` (default `out/`):
   - `video.mp4` — 1920×1080, 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
@@ -76,7 +76,7 @@ Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#0
 
 ### Locators
 
-Every locator must match **exactly one visible element**. If a locator matches 0 or more than 1 visible element, `reel` fails immediately and prints the candidates.
+Every locator must match **exactly one visible element**. An element is visible when it has a size and no `display: none`, `visibility: hidden`, or `hidden` on it or its parents. An element with `opacity: 0` is visible, because pages often put a transparent control, such as a styled checkbox, on top of its picture. So `wait: {hidden: true}` does not end when an element only fades to `opacity: 0`. Exception: `upload.into` matches an element that is in the page but can be hidden, because file inputs are often hidden behind a styled drop zone. If a locator matches 0 or more than 1 visible element, the step fails and `reel` prints the candidates. Input actions and `camera`/`callout` targets first wait up to 5s for a match. `expect` fails at once.
 
 | Field | Example | Meaning |
 |---|---|---|
@@ -108,11 +108,27 @@ Each action item must set **exactly one** operation:
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
   - `drag: {from: <Locator>, to: <Locator>}`
   - `scroll: {target: <Locator>, x: 0, y: 300}` (or window scroll `{y: 400}`)
-  - `upload: {into: <Locator>, files: [fixtures/sample.png]}`
+  - `upload: {into: <Locator>, files: [fixtures/sample.png]}` (`into` can be a hidden `<input type="file">`; a `role` locator does not find hidden elements, so use `testid`, `label`, or `css`)
+
+  Before an input action uses its element, `reel` waits up to 5s until all of these conditions are true:
+  - The locator matches exactly one visible element.
+  - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `select`).
+  - The center of the element does not move for two animation frames, and no other element covers that center (`click`, `dblclick`, `hover`, `move.to`, `type`, `select`, `drag`). An animation that keeps the center in place, such as a pulse, does not stop the action.
+
+  If the time ends, the action fails with the last failed condition, for example `is covered by <div#backdrop>`. For longer loads, use `wait`.
 - **Waiting & Assertions**:
   - `wait: {<inline Locator>, url: "/tasks", hidden: false, timeout: 10s}`
   - `pause: 500ms` (Go duration string: `ms`, `s`, `m`)
   - `expect: {<inline Locator>, url: "/tasks", hidden: false, value: "Open work"}`
+  - `expect` does not wait. It fails at once when the condition is false.
+- **Native Dialogs** (`alert`, `confirm`, `prompt`, `beforeunload`):
+  - `dialog: {accept: true}` accepts the next dialog. `dialog: {accept: false}` dismisses it.
+  - `dialog: {accept: true, text: "answer"}` types `answer` into a `prompt`.
+  - Put `dialog` before the action that opens the dialog, in the same beat or in `setup`.
+  - A page with unsaved changes can open a `beforeunload` dialog on `goto`, `back`, or `reload`. To leave the page, put `dialog: {accept: true}` before that action.
+  - A dialog without a `dialog` action fails the action, and `reel` dismisses the dialog.
+  - A `dialog` action that no dialog uses fails the beat or `setup`.
+  - A dialog on the first load of the scene `url` fails the scene, because no action can come before that load. To handle it, put `dialog` in `setup`, and then `goto` the page.
 - **Timeline Control & Escape Hatch**:
   - `skip: [<Action>, ...]` (allowed inside `beats[].do` only; pauses frame capture during long waits)
   - `js: "window.scrollTo(0, 0)"`
@@ -170,6 +186,7 @@ Each action item must set **exactly one** operation:
    - Check `out/review/report.md`: loudness near `-16 LUFS`, zero static segments `> 4s`, small beat drift.
    - Visually inspect `out/review/sheet.png` and `out/review/beats/` to confirm cursor, click ring, typing, key HUD, callouts, and framing look right.
 
+8. **When a step fails, read `<out>/fail/report.md`**: `reel preview` and `reel record` write `screenshot.png` and `report.md` to `<out>/fail/` (`out/fail/` by default). The report gives the error, the page URL, and the recent console errors, uncaught exceptions, and failed HTTP responses. Each run deletes the old report first.
 ## Working With the User
 
 Ask only questions whose answer changes the video. Stop at most twice per video: for the plan and for the script. Decide all other points yourself and list them in one line.
