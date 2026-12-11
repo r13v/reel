@@ -76,19 +76,31 @@ Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#0
 
 ### Locators
 
-Every locator must match **exactly one visible element**. An element is visible when it has a size and no `display: none`, `visibility: hidden`, or `hidden` on it or its parents. An element with `opacity: 0` is visible, because pages often put a transparent control, such as a styled checkbox, on top of its picture. So `wait: {hidden: true}` does not end when an element only fades to `opacity: 0`. Exception: `upload.into` matches an element that is in the page but can be hidden, because file inputs are often hidden behind a styled drop zone. If a locator matches 0 or more than 1 visible element, the step fails and `reel` prints the candidates. Input actions and `camera`/`callout` targets first wait up to 5s for a match. `expect` fails at once.
+Every locator must match **exactly one visible element**, unless it sets `nth`, `first`, or `last`. An element is visible when it has a size and no `display: none`, `visibility: hidden`, or `hidden` on it or its parents. An element with `opacity: 0` is visible, because pages often put a transparent control, such as a styled checkbox, on top of its picture. So `wait: {hidden: true}` does not end when an element only fades to `opacity: 0`. Exception: `upload.into` matches an element that is in the page but can be hidden, because file inputs are often hidden behind a styled drop zone. If a locator matches 0 or more than 1 visible element, the step fails and `reel` prints the candidates. Input actions and `camera`/`callout` targets first wait up to 5s for a match. `expect` fails at once.
 
 | Field | Example | Meaning |
 |---|---|---|
 | `role` + `name` | `{role: button, name: Save}` | Primary locator via CDP `Accessibility.queryAXTree` |
 | `testid` | `{testid: save-view}` | `[data-testid="save-view"]` |
 | `label` | `{label: View name}` | Form control by `<label>`, `aria-label`, or `aria-labelledby` |
+| `placeholder` | `{placeholder: Filter tubes}` | `<input>` or `<textarea>` by its `placeholder` |
+| `title` | `{title: Kick all}` | Element by its `title` attribute |
+| `alt` | `{alt: Company logo}` | `<img>`, `<area>`, or `<input type="image">` by its `alt` |
 | `text` | `{text: "3 tasks · Open only"}` | Exact trimmed visible text (deepest matching element) |
 | `css` | `{css: "#count"}` | CSS selector fallback when semantic anchors are unavailable |
+| `xpath` | `{xpath: "//span[text()='Beta']/../button"}` | XPath, for parent (`..`) or sibling (`following-sibling::`) steps. Inside `within` or `has`, a path that starts with `/` starts at that element. Cannot be used with `role` |
 | `within` | `{within: {css: dialog}, role: button, name: Save}` | Restrict search to a parent locator |
-| `nth` | `{css: tr, nth: 2}` | Explicit 1-based index (`nth: 1` is first) |
+| `hasText` | `{css: tr, hasText: hotels.beanstalk_jobs}` | Keep elements whose text contains the value, case-insensitive |
+| `has` | `{css: tr, has: {text: default}}` | Keep elements that contain a visible element that matches the nested locator. The nested locator cannot set `nth`, `first`, or `last` |
+| `frame` | `{frame: {css: "iframe#pay"}, role: button, name: Pay}` | Search in the document of a same-origin `<iframe>`. `within` applies inside the frame. Put `frame` in `frame` for a nested frame |
+| `nth` | `{css: tr, nth: 2}` | Explicit 1-based index in document order (`nth: 1` is first) |
+| `first` / `last` | `{role: button, name: Kick, last: true}` | First or last match. Use only one of `nth`, `first`, and `last`. `wait` and `expect` with `hidden: true` count all matches, so they cannot set these |
 
-Prefer `role`+`name`, `testid`, and `label` over fragile CSS selectors.
+Text values (`name`, `label`, `placeholder`, `title`, `alt`, `text`) match exactly after whitespace is normalized. In any text value, including `hasText`, a value written as `/pattern/flags` is a JavaScript regular expression, for live values such as counters: `{text: "/^You logged out/"}`, `{role: button, name: "/^Kick/i"}`. Flags can be `d`, `i`, `m`, `s`, `u`, and `v`. To match plain text that has this form, such as `/api/v`, write it as a regular expression: `"/^\/api\/v$/"`.
+
+Locators search open Shadow DOM trees, except `xpath`. The text of an element does not include text in the shadow trees of its descendants, so locate the element inside the shadow tree. A `css` selector matches inside one tree; it cannot cross a shadow boundary. `frame` cannot enter a cross-origin `<iframe>`, such as a payment widget from another domain, or a `sandbox` iframe without `allow-same-origin`: the step fails with `is cross-origin or sandboxed`.
+
+Prefer `role`+`name`, `testid`, `label`, and `placeholder` over fragile CSS selectors.
 
 ### Actions (`setup` and `beats[].do`)
 
@@ -108,10 +120,10 @@ Each action item must set **exactly one** operation:
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
   - `drag: {from: <Locator>, to: <Locator>}`
   - `scroll: {target: <Locator>, x: 0, y: 300}` (or window scroll `{y: 400}`)
-  - `upload: {into: <Locator>, files: [fixtures/sample.png]}` (`into` can be a hidden `<input type="file">`; a `role` locator does not find hidden elements, so use `testid`, `label`, or `css`)
+  - `upload: {into: <Locator>, files: [fixtures/sample.png]}` (`into` can be a hidden `<input type="file">`; a `role` locator does not find hidden elements, so use another anchor, such as `testid`, `label`, or `css`)
 
   Before an input action uses its element, `reel` waits up to 5s until all of these conditions are true:
-  - The locator matches exactly one visible element.
+  - The locator matches exactly one visible element, or `nth`, `first`, or `last` selects one.
   - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `select`).
   - The center of the element does not move for two animation frames, and no other element covers that center (`click`, `dblclick`, `hover`, `move.to`, `type`, `select`, `drag`). An animation that keeps the center in place, such as a pulse, does not stop the action.
 

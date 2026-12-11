@@ -141,21 +141,33 @@ type Action struct {
 	JS       string        `yaml:"js,omitempty"`
 }
 
-// Locator identifies exactly one visible element on the page.
+// Locator identifies exactly one visible element on the page. A text value written as
+// /pattern/flags is a JavaScript regular expression; any other value matches exactly after
+// whitespace normalization.
 type Locator struct {
-	Role   string   `yaml:"role,omitempty"`
-	Name   string   `yaml:"name,omitempty"`
-	TestID string   `yaml:"testid,omitempty"`
-	Label  string   `yaml:"label,omitempty"`
-	Text   string   `yaml:"text,omitempty"`
-	CSS    string   `yaml:"css,omitempty"`
-	Within *Locator `yaml:"within,omitempty"`
-	Nth    *int     `yaml:"nth,omitempty"`
+	Role        string   `yaml:"role,omitempty"`
+	Name        string   `yaml:"name,omitempty"`
+	TestID      string   `yaml:"testid,omitempty"`
+	Label       string   `yaml:"label,omitempty"`
+	Placeholder string   `yaml:"placeholder,omitempty"`
+	Title       string   `yaml:"title,omitempty"`
+	Alt         string   `yaml:"alt,omitempty"`
+	Text        string   `yaml:"text,omitempty"`
+	CSS         string   `yaml:"css,omitempty"`
+	XPath       string   `yaml:"xpath,omitempty"`
+	HasText     string   `yaml:"hasText,omitempty"`
+	Has         *Locator `yaml:"has,omitempty"`
+	Frame       *Locator `yaml:"frame,omitempty"`
+	Within      *Locator `yaml:"within,omitempty"`
+	Nth         *int     `yaml:"nth,omitempty"`
+	First       bool     `yaml:"first,omitempty"`
+	Last        bool     `yaml:"last,omitempty"`
 }
 
 // HasAnchor reports whether any primary locator anchor is set.
 func (l Locator) HasAnchor() bool {
-	return l.Role != "" || l.TestID != "" || l.Label != "" || l.Text != "" || l.CSS != ""
+	return l.Role != "" || l.TestID != "" || l.Label != "" || l.Placeholder != "" || l.Title != "" ||
+		l.Alt != "" || l.Text != "" || l.CSS != "" || l.XPath != ""
 }
 
 // MoveAction moves the cursor either to a located element or to viewport coordinates.

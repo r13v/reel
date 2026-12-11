@@ -129,37 +129,50 @@ func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionC
 }
 
 // jsCheckActionable returns {reason} for the first failed check, or {rect} when the element
-// passes them all.
-const jsCheckActionable = `async function(wantEnabled, wantPointer) {
+// passes them all. For an element in a frame, the hit test runs at each frame level.
+const jsCheckActionable = `async function(wantEnabled, wantPointer) {` + jsViewRect + `
 	if (wantEnabled && (this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true')) {
 		return { reason: 'is disabled' };
 	}
-	const box = () => {
-		const b = this.getBoundingClientRect();
-		return { x: b.x, y: b.y, w: b.width, h: b.height };
-	};
-	if (!wantPointer) return { rect: box() };
+	if (!wantPointer) return { rect: viewRect(this) };
 ` + jsScrollIntoViewIfOutside + `
-	const rect = box();
+	const center = (el) => {
+		const b = el.getBoundingClientRect();
+		return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+	};
+	const before = center(this);
 	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 	await frame();
 	await frame();
-	const now = box();
+	const now = center(this);
 	// The cursor targets the center, so an animation that keeps the center in place, such as
 	// a pulse, does not make the element unstable.
-	const cx = now.x + now.w / 2, cy = now.y + now.h / 2;
-	if (Math.abs(cx - (rect.x + rect.w / 2)) >= 1 || Math.abs(cy - (rect.y + rect.h / 2)) >= 1) {
+	if (Math.abs(now.x - before.x) >= 1 || Math.abs(now.y - before.y) >= 1) {
 		return { reason: 'is not stable (its center moves)' };
 	}
-	const root = this.getRootNode();
-	const hit = (root.elementFromPoint ? root : document).elementFromPoint(cx, cy);
-	if (!hit) return { reason: 'is outside the viewport' };
-	const label = hit.closest('label');
-	if (hit !== this && !this.contains(hit) && !(label && label.control === this)) {
-		const bits = [hit.tagName.toLowerCase()];
-		if (hit.id) bits.push('#' + hit.id);
-		if (typeof hit.className === 'string' && hit.className.trim()) bits.push('.' + hit.className.trim().split(/\s+/).join('.'));
-		return { reason: 'is covered by <' + bits.join('') + '>' };
+	const name = (el) => {
+		const bits = [el.tagName.toLowerCase()];
+		if (el.id) bits.push('#' + el.id);
+		if (typeof el.className === 'string' && el.className.trim()) bits.push('.' + el.className.trim().split(/\s+/).join('.'));
+		return '<' + bits.join('') + '>';
+	};
+	// Check the point at this element's level, then at the level of each frame around it, where
+	// the frame itself must be on top.
+	let target = this, x = now.x, y = now.y;
+	for (;;) {
+		const root = target.getRootNode();
+		const hit = (root.elementFromPoint ? root : target.ownerDocument).elementFromPoint(x, y);
+		if (!hit) return { reason: 'is outside the viewport' };
+		const label = hit.closest('label');
+		if (hit !== target && !target.contains(hit) && !(label && label.control === target)) {
+			return { reason: 'is covered by ' + name(hit) };
+		}
+		const f = target.ownerDocument.defaultView.frameElement;
+		if (!f) break;
+		const o = frameOffset(f);
+		x += o.x;
+		y += o.y;
+		target = f;
 	}
-	return { rect: now };
+	return { rect: viewRect(this) };
 }`

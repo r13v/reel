@@ -436,8 +436,11 @@ func validateWaitAction(w WaitAction) error {
 		if err := validateLocator(w.Locator); err != nil {
 			return fmt.Errorf("wait: %w", err)
 		}
+		if w.Hidden && w.picksOne() {
+			return errors.New("wait: hidden counts every match; remove nth, first, and last")
+		}
 	} else if hasLocatorModifiers(w.Locator) || w.Hidden {
-		return errors.New("wait: name, nth, within, and hidden require a locator anchor")
+		return errors.New("wait: locator modifiers and hidden require a locator anchor")
 	}
 	if w.Timeout != nil && w.Timeout.Duration <= 0 {
 		return errors.New("wait.timeout must be positive")
@@ -453,8 +456,11 @@ func validateExpectAction(e ExpectAction) error {
 		if err := validateLocator(e.Locator); err != nil {
 			return fmt.Errorf("expect: %w", err)
 		}
+		if e.Hidden && e.picksOne() {
+			return errors.New("expect: hidden counts every match; remove nth, first, and last")
+		}
 	} else if hasLocatorModifiers(e.Locator) || e.Hidden {
-		return errors.New("expect: name, nth, within, and hidden require a locator anchor")
+		return errors.New("expect: locator modifiers and hidden require a locator anchor")
 	}
 	if e.Hidden && e.Value != nil {
 		return errors.New("expect: hidden and value cannot both be set")
@@ -465,23 +471,44 @@ func validateExpectAction(e ExpectAction) error {
 	return nil
 }
 
+// picksOne reports whether l selects one of several matches by position.
+func (l Locator) picksOne() bool {
+	return l.Nth != nil || l.First || l.Last
+}
+
 func hasLocatorModifiers(l Locator) bool {
-	return l.Name != "" || l.Nth != nil || l.Within != nil
+	return l.Name != "" || l.Nth != nil || l.First || l.Last || l.Within != nil || l.Frame != nil ||
+		l.HasText != "" || l.Has != nil
 }
 
 func validateLocator(l Locator) error {
 	if !l.HasAnchor() {
-		return errors.New("locator must specify at least one of role, testid, label, text, or css")
+		return errors.New("locator must specify at least one of role, testid, label, placeholder, title, alt, text, css, or xpath")
 	}
 	if l.Name != "" && l.Role == "" {
 		return errors.New("locator name requires role")
 	}
+	if l.XPath != "" && l.Role != "" {
+		return errors.New("locator xpath cannot be combined with role")
+	}
 	if l.Nth != nil && *l.Nth < 1 {
 		return fmt.Errorf("locator nth must be >= 1 (got %d)", *l.Nth)
 	}
-	if l.Within != nil {
-		if err := validateLocator(*l.Within); err != nil {
-			return fmt.Errorf("within: %w", err)
+	if (l.Nth != nil && (l.First || l.Last)) || (l.First && l.Last) {
+		return errors.New("locator may set only one of nth, first, and last")
+	}
+	if l.Has != nil && l.Has.picksOne() {
+		return errors.New("has: nth, first, and last do not apply; has keeps elements that contain any match")
+	}
+	for _, sub := range []struct {
+		name string
+		loc  *Locator
+	}{{"within", l.Within}, {"frame", l.Frame}, {"has", l.Has}} {
+		if sub.loc == nil {
+			continue
+		}
+		if err := validateLocator(*sub.loc); err != nil {
+			return fmt.Errorf("%s: %w", sub.name, err)
 		}
 	}
 	return nil

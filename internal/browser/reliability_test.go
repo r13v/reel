@@ -108,8 +108,14 @@ var reliabilityPages = map[string]string{
 
 func openReliabilitySession(t *testing.T) (context.Context, *Session, string) {
 	t.Helper()
+	return openPagesSession(t, reliabilityPages)
+}
+
+// openPagesSession opens a headless session and a server of pages, keyed by path.
+func openPagesSession(t *testing.T, pages map[string]string) (context.Context, *Session, string) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := reliabilityPages[r.URL.Path]
+		body, ok := pages[r.URL.Path]
 		if !ok {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return

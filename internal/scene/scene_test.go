@@ -291,6 +291,66 @@ beats:
 			wantErr: "name requires role",
 		},
 		{
+			name: "first and last together",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: "button", first: true, last: true}
+`,
+			wantErr: "only one of nth, first, and last",
+		},
+		{
+			name: "xpath with role",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {role: button, xpath: "//button"}
+`,
+			wantErr: "xpath cannot be combined with role",
+		},
+		{
+			name: "has without anchor",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: tr, has: {hasText: x}}
+`,
+			wantErr: "has: locator must specify",
+		},
+		{
+			name: "has with nth",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: tr, has: {css: td, nth: 2}}
+`,
+			wantErr: "has: nth, first, and last do not apply",
+		},
+		{
+			name: "hidden with last",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - wait: {css: .toast, last: true, hidden: true}
+`,
+			wantErr: "hidden counts every match",
+		},
+		{
 			name: "empty locator",
 			yaml: `
 url: http://localhost:3000
