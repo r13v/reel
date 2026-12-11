@@ -2,6 +2,7 @@ package scene
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -59,25 +60,17 @@ var namedKeys = map[string]KeyChord{
 // ParseKeyChord parses a key spec such as "Enter", "x" or "Cmd+Shift+K".
 func ParseKeyChord(spec string) (KeyChord, error) {
 	parts := strings.Split(spec, "+")
-	var mods int64
+	mainPart := strings.TrimSpace(parts[len(parts)-1])
+	if mainPart == "" {
+		return KeyChord{}, fmt.Errorf("invalid key spec %q", spec)
+	}
+	mods, hud, err := ParseModifiers(parts[:len(parts)-1])
+	if err != nil {
+		return KeyChord{}, fmt.Errorf("%w in %q", err, spec)
+	}
 	var hudParts []string
-	var mainPart string
-
-	for i, raw := range parts {
-		p := strings.TrimSpace(raw)
-		if p == "" {
-			return KeyChord{}, fmt.Errorf("invalid key spec %q", spec)
-		}
-		if i < len(parts)-1 {
-			m, ok := keyModifiers[strings.ToLower(p)]
-			if !ok {
-				return KeyChord{}, fmt.Errorf("unknown key modifier %q in %q", p, spec)
-			}
-			mods |= m.bit
-			hudParts = append(hudParts, m.hud)
-		} else {
-			mainPart = p
-		}
+	if hud != "" {
+		hudParts = append(hudParts, hud)
 	}
 
 	if named, ok := namedKeys[strings.ToLower(mainPart)]; ok {
@@ -127,4 +120,36 @@ func singleRuneKeyDef(r rune, mods int64) KeyChord {
 		kd.HUD = string(r)
 	}
 	return kd
+}
+
+// ParseModifiers returns the CDP modifier bits of names such as Shift or Cmd, and the label
+// the key HUD shows for them.
+func ParseModifiers(names []string) (int64, string, error) {
+	var bits int64
+	var hud []string
+	for _, n := range names {
+		m, ok := keyModifiers[strings.ToLower(strings.TrimSpace(n))]
+		if !ok {
+			return 0, "", fmt.Errorf("unknown modifier %q", n)
+		}
+		if bits&m.bit == 0 {
+			hud = append(hud, m.hud)
+		}
+		bits |= m.bit
+	}
+	return bits, strings.Join(hud, " "), nil
+}
+
+var mouseButtons = []string{"left", "right", "middle"}
+
+// ParseButton returns the lower-case name of a mouse button. An empty name is left.
+func ParseButton(name string) (string, error) {
+	if name == "" {
+		return "left", nil
+	}
+	b := strings.ToLower(strings.TrimSpace(name))
+	if !slices.Contains(mouseButtons, b) {
+		return "", fmt.Errorf("button %q must be one of: %s", name, strings.Join(mouseButtons, ", "))
+	}
+	return b, nil
 }

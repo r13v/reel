@@ -112,20 +112,31 @@ Each action item must set **exactly one** operation:
   - `reload: true`
 - **Input**:
   - `click: <Locator>`
-  - `dblclick: <Locator>`
-  - `hover: <Locator>`
-  - `move: {to: <Locator>}` or `move: {x: 960, y: 540}`
-  - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`
+  - `click: {<inline Locator>, position: {rx: 0.65, ry: 0.4}, button: right, modifiers: [Shift, Cmd]}`
+    - `position` is a point inside the element, measured from its top-left corner. Use `{x, y}` in pixels of the element box as drawn on screen (after CSS transforms), or `{rx, ry}` as fractions of its width and height (from 0 up to, but not including, 1). Without `position`, the cursor goes to the center. When the point is outside the viewport, scroll the page first (for example with `scroll`). Use `rx`/`ry` on charts and sliders, so that the scene still works when the element width changes.
+    - `button`: `left` (default), `right`, or `middle`.
+    - `modifiers`: `Shift`, `Ctrl`, `Alt` (or `Option`), `Meta` (or `Cmd`). The keystroke HUD shows them during the click.
+  - `dblclick: <Locator>` (takes the same options as `click`)
+  - `hover: <Locator>` or `hover: {<inline Locator>, position: {x: 40, y: 12}}`
+  - `move: {x: 960, y: 540}` (viewport coordinates; to point at an element, use `hover`)
+  - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`. `clear: true` selects the current content and deletes it with `Backspace`, so React, Vue, and `contenteditable` elements see a real edit.
+  - `fill: {into: <Locator>, text: '{"query": "open"}'}` clears the field and inserts all of the text at once. Use it for long text, such as JSON or code.
+  - `check: <Locator>` and `uncheck: <Locator>` set a checkbox, a radio button, or an element with `role` `checkbox`, `switch`, `radio`, `menuitemcheckbox`, or `menuitemradio`. The locator can also match a `<label>` of the control. When the control already has the state, `reel` does not click it. After the click, `reel` waits up to 2s for the new state and fails if the state does not change. `uncheck` fails on a radio button: check another option instead. When a click is necessary and the control is disabled, the action fails.
   - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
-  - `drag: {from: <Locator>, to: <Locator>}`
+  - `drag: {from: <Locator>, to: <Locator>}` or `drag: {from: <Locator>, position: {rx: 0.5, ry: 0.5}, dx: -200, dy: 120}`
+    - `reel` presses the mouse on `from` (at `position`, or at the center), moves to the center of `to` or by `dx`/`dy` pixels, and releases.
+    - When `to` is outside the viewport, `reel` scrolls it into view after the drag starts.
+    - The end point of `dx`/`dy` must be in the viewport.
+    - Chrome starts a native HTML5 drag and drop when `from` is `draggable="true"`, so the same action works for pointer-based and HTML5 lists.
   - `scroll: {target: <Locator>, x: 0, y: 300}` (or window scroll `{y: 400}`)
+  - `wheel: {<inline Locator>, position: {rx: 0.5, ry: 0.5}, dy: -360}` turns the mouse wheel over the element, or at the cursor when the action has no locator. Use `wheel` for maps, zoomable charts, and other elements that read wheel events. `scroll` does not send wheel events.
   - `upload: {into: <Locator>, files: [fixtures/sample.png]}` (`into` can be a hidden `<input type="file">`; a `role` locator does not find hidden elements, so use another anchor, such as `testid`, `label`, or `css`)
 
   Before an input action uses its element, `reel` waits up to 5s until all of these conditions are true:
   - The locator matches exactly one visible element, or `nth`, `first`, or `last` selects one.
-  - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `select`).
-  - The center of the element does not move for two animation frames, and no other element covers that center (`click`, `dblclick`, `hover`, `move.to`, `type`, `select`, `drag`). An animation that keeps the center in place, such as a pulse, does not stop the action.
+  - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `fill`, `select`).
+  - The target point (the center, or `position`) does not move for two animation frames, and no other element covers that point (`click`, `dblclick`, `hover`, `type`, `fill`, `check`, `uncheck`, `select`, `drag.from`, and `wheel` with a locator). For `drag.to`, the element must only be visible. An animation that keeps the point in place, such as a pulse around the center, does not stop the action.
 
   If the time ends, the action fails with the last failed condition, for example `is covered by <div#backdrop>`. For longer loads, use `wait`.
 - **Waiting & Assertions**:

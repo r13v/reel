@@ -258,10 +258,14 @@ func actionOperations(a Action) []string {
 		{"hover", a.Hover != nil},
 		{"move", a.Move != nil},
 		{"type", a.Type != nil},
+		{"fill", a.Fill != nil},
+		{"check", a.Check != nil},
+		{"uncheck", a.Uncheck != nil},
 		{"key", a.Key != ""},
 		{"select", a.Select != nil},
 		{"drag", a.Drag != nil},
 		{"scroll", a.Scroll != nil},
+		{"wheel", a.Wheel != nil},
 		{"upload", a.Upload != nil},
 		{"dialog", a.Dialog != nil},
 		{"wait", a.Wait != nil},
@@ -291,7 +295,7 @@ func validateAction(a Action, allowSkip bool) error {
 	switch set[0] {
 	case "goto", "back", "reload", "key", "pause", "js", "skip":
 		return validateControlAction(set[0], a, allowSkip)
-	case "click", "dblclick", "hover", "move", "type", "select", "drag", "scroll", "upload":
+	case "click", "dblclick", "hover", "move", "type", "fill", "check", "uncheck", "select", "drag", "scroll", "wheel", "upload":
 		return validateInputAction(set[0], a)
 	case "wait":
 		return validateWaitAction(*a.Wait)
@@ -352,11 +356,17 @@ func validateControlAction(op string, a Action, allowSkip bool) error {
 func validateInputAction(op string, a Action) error {
 	switch op {
 	case "click":
-		return prefixErr("click", validateLocator(*a.Click))
+		return prefixErr("click", validatePointerAction(*a.Click, true))
 	case "dblclick":
-		return prefixErr("dblclick", validateLocator(*a.DblClick))
+		return prefixErr("dblclick", validatePointerAction(*a.DblClick, true))
 	case "hover":
-		return prefixErr("hover", validateLocator(*a.Hover))
+		return prefixErr("hover", validatePointerAction(*a.Hover, false))
+	case "fill":
+		return prefixErr("fill.into", validateLocator(a.Fill.Into))
+	case "check":
+		return prefixErr("check", validateLocator(*a.Check))
+	case "uncheck":
+		return prefixErr("uncheck", validateLocator(*a.Uncheck))
 	case "move":
 		return validateMoveAction(*a.Move)
 	case "type":
@@ -369,10 +379,7 @@ func validateInputAction(op string, a Action) error {
 			return errors.New("select: specify exactly one of value or label")
 		}
 	case "drag":
-		if err := validateLocator(a.Drag.From); err != nil {
-			return fmt.Errorf("drag.from: %w", err)
-		}
-		return prefixErr("drag.to", validateLocator(a.Drag.To))
+		return validateDragAction(*a.Drag)
 	case "scroll":
 		if a.Scroll.Target != nil {
 			return prefixErr("scroll.target", validateLocator(*a.Scroll.Target))
@@ -380,6 +387,8 @@ func validateInputAction(op string, a Action) error {
 		if a.Scroll.X == 0 && a.Scroll.Y == 0 {
 			return errors.New("scroll: specify target or non-zero x/y")
 		}
+	case "wheel":
+		return validateWheelAction(*a.Wheel)
 	case "upload":
 		return validateUploadAction(*a.Upload)
 	}
@@ -387,15 +396,76 @@ func validateInputAction(op string, a Action) error {
 }
 
 func validateMoveAction(m MoveAction) error {
-	hasCoords := m.X != nil || m.Y != nil
-	if m.To != nil && hasCoords {
-		return errors.New("move: specify either to or x/y, not both")
-	}
-	if m.To != nil {
-		return prefixErr("move.to", validateLocator(*m.To))
-	}
 	if m.X == nil || m.Y == nil {
-		return errors.New("move: must specify to or both x and y")
+		return errors.New("move: specify both x and y (to point at an element, use hover)")
+	}
+	return nil
+}
+
+func validatePointerAction(p PointerAction, click bool) error {
+	if err := validateLocator(p.Locator); err != nil {
+		return err
+	}
+	if err := validatePosition(p.Position); err != nil {
+		return err
+	}
+	if !click && (p.Button != "" || len(p.Modifiers) > 0) {
+		return errors.New("button and modifiers apply to click and dblclick only")
+	}
+	if _, err := ParseButton(p.Button); err != nil {
+		return err
+	}
+	_, _, err := ParseModifiers(p.Modifiers)
+	return err
+}
+
+func validatePosition(p *Position) error {
+	switch {
+	case p == nil:
+		return nil
+	case p.X != nil && p.Y != nil && p.RX == nil && p.RY == nil:
+		if *p.X < 0 || *p.Y < 0 {
+			return errors.New("position: x and y must be >= 0")
+		}
+	case p.RX != nil && p.RY != nil && p.X == nil && p.Y == nil:
+		if *p.RX < 0 || *p.RX >= 1 || *p.RY < 0 || *p.RY >= 1 {
+			return errors.New("position: rx and ry must be >= 0 and < 1")
+		}
+	default:
+		return errors.New("position: set either x and y, or rx and ry")
+	}
+	return nil
+}
+
+func validateDragAction(d DragAction) error {
+	if err := validateLocator(d.From); err != nil {
+		return fmt.Errorf("drag.from: %w", err)
+	}
+	if err := validatePosition(d.Position); err != nil {
+		return fmt.Errorf("drag: %w", err)
+	}
+	byOffset := d.DX != 0 || d.DY != 0
+	if (d.To != nil) == byOffset {
+		return errors.New("drag: specify either to or dx/dy")
+	}
+	if d.To != nil {
+		return prefixErr("drag.to", validateLocator(*d.To))
+	}
+	return nil
+}
+
+func validateWheelAction(w WheelAction) error {
+	if w.DX == 0 && w.DY == 0 {
+		return errors.New("wheel: specify non-zero dx or dy")
+	}
+	if w.HasAnchor() {
+		if err := validateLocator(w.Locator); err != nil {
+			return fmt.Errorf("wheel: %w", err)
+		}
+		return prefixErr("wheel", validatePosition(w.Position))
+	}
+	if hasLocatorModifiers(w.Locator) || w.Position != nil {
+		return errors.New("wheel: locator modifiers and position require a locator anchor")
 	}
 	return nil
 }

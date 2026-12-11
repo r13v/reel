@@ -145,7 +145,7 @@ func runActions(ctx context.Context, sess *Session, actions ...scene.Action) err
 }
 
 func click(text string) scene.Action {
-	return scene.Action{Click: &scene.Locator{Role: "button", Name: text}}
+	return scene.Action{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: text}}}
 }
 
 func expectOut(want string) scene.Action {
@@ -198,7 +198,7 @@ func TestActionability(t *testing.T) {
 		{"element replaced on hover", "/remount", []scene.Action{click("Swap"), expectOut("clicked")}},
 		{"endless pulse in place", "/pulse", []scene.Action{click("Pulse"), expectOut("clicked")}},
 		{"transparent control on top of its picture", "/transparent", []scene.Action{
-			{Click: &scene.Locator{CSS: ".toggle"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{CSS: ".toggle"}}},
 			expectOut("true"),
 		}},
 		{"late and disabled form controls", "/lateform", []scene.Action{
@@ -206,7 +206,7 @@ func TestActionability(t *testing.T) {
 			{Expect: &scene.ExpectAction{Locator: scene.Locator{Label: "Name"}, Value: &name}},
 			{Select: &scene.SelectAction{In: scene.Locator{Label: "Status"}, Value: status}},
 			{Expect: &scene.ExpectAction{Locator: scene.Locator{Label: "Status"}, Value: &status}},
-			{Drag: &scene.DragAction{From: scene.Locator{TestID: "from"}, To: scene.Locator{TestID: "to"}}},
+			{Drag: &scene.DragAction{From: scene.Locator{TestID: "from"}, To: &scene.Locator{TestID: "to"}}},
 			expectOut("from->to"),
 		}},
 	} {
@@ -236,7 +236,7 @@ func TestActionability(t *testing.T) {
 
 	t.Run("invalid selector fails at once", func(t *testing.T) {
 		start := time.Now()
-		err := runActions(ctx, sess, scene.Action{Click: &scene.Locator{CSS: "button[[["}})
+		err := runActions(ctx, sess, scene.Action{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "button[[["}}})
 		if err == nil || time.Since(start) > 2*time.Second {
 			t.Fatalf("invalid CSS must fail without retries, got %v after %s", err, time.Since(start))
 		}
@@ -338,7 +338,7 @@ func TestUploadIntoHiddenInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Other actions still need a visible element.
-	if err := runActions(ctx, sess, scene.Action{Hover: &scene.Locator{TestID: "hidden-file"}}); err == nil || !strings.Contains(err.Error(), "matched 0 visible elements") {
+	if err := runActions(ctx, sess, scene.Action{Hover: &scene.PointerAction{Locator: scene.Locator{TestID: "hidden-file"}}}); err == nil || !strings.Contains(err.Error(), "matched 0 visible elements") {
 		t.Fatalf("hover on a hidden input: got %v", err)
 	}
 }

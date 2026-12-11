@@ -120,9 +120,9 @@ func TestLocators(t *testing.T) {
 		{"placeholder, title, and alt", "/anchors", []scene.Action{
 			{Type: &scene.TypeAction{Into: scene.Locator{Placeholder: "Filter tubes"}, Text: "hotels"}},
 			expectOut("hotels"),
-			{Click: &scene.Locator{Title: "Kick all"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Title: "Kick all"}}},
 			expectOut("all"),
-			{Click: &scene.Locator{Alt: "/logo/i"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Alt: "/logo/i"}}},
 			expectOut("logo"),
 			{Type: &scene.TypeAction{Into: scene.Locator{Placeholder: "Search"}, Text: "s1"}},
 			expectOut("s1"),
@@ -130,49 +130,49 @@ func TestLocators(t *testing.T) {
 			expectOut("n1"),
 		}},
 		{"row with live counters", "/table", []scene.Action{
-			{Click: &scene.Locator{Within: &scene.Locator{CSS: "tr", HasText: "HOTELS.beanstalk_jobs"}, Role: "button", Name: "Kick"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Within: &scene.Locator{CSS: "tr", HasText: "HOTELS.beanstalk_jobs"}, Role: "button", Name: "Kick"}}},
 			expectOut("hotels.beanstalk_jobs"),
-			{Click: &scene.Locator{Within: &scene.Locator{CSS: "tr", HasText: `/^mail \d+/`}, Role: "button", Name: "/^Ki/"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Within: &scene.Locator{CSS: "tr", HasText: `/^mail \d+/`}, Role: "button", Name: "/^Ki/"}}},
 			expectOut("mail"),
-			{Click: &scene.Locator{CSS: "button", Within: &scene.Locator{CSS: "tr", Has: &scene.Locator{Text: "default"}}}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "button", Within: &scene.Locator{CSS: "tr", Has: &scene.Locator{Text: "default"}}}}},
 			expectOut("default"),
-			{Click: &scene.Locator{Role: "button", Name: "Kick", Last: true}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Kick", Last: true}}},
 			expectOut("mail"),
-			{Click: &scene.Locator{Role: "button", Name: "Kick", First: true}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Kick", First: true}}},
 			expectOut("default"),
 			{Expect: &scene.ExpectAction{Locator: scene.Locator{Text: "/^You logged out of the secure area!/"}}},
 		}},
 		{"open shadow DOM", "/shadow", []scene.Action{
-			{Click: &scene.Locator{Role: "button", Name: "Inside"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Inside"}}},
 			expectOut("inside"),
-			{Click: &scene.Locator{Role: "button", Name: "Deep"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Deep"}}},
 			expectOut("deep"),
-			{Click: &scene.Locator{Text: "Deep"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Text: "Deep"}}},
 			expectOut("deep"),
 			{Type: &scene.TypeAction{Into: scene.Locator{Label: "Query"}, Text: "q1"}},
 			expectOut("q1"),
-			{Click: &scene.Locator{TestID: "deep"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{TestID: "deep"}}},
 			expectOut("deep"),
-			{Click: &scene.Locator{Within: &scene.Locator{CSS: "x-inner"}, CSS: "button"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Within: &scene.Locator{CSS: "x-inner"}, CSS: "button"}}},
 			expectOut("deep"),
 		}},
 		{"nested scrolled frames", "/frames", []scene.Action{
-			{Click: &scene.Locator{Frame: innerFrame, Role: "button", Name: "Pay"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Frame: innerFrame, Role: "button", Name: "Pay"}}},
 			expectOut("paid"),
 		}},
 		{"document order across shadow trees", "/order", []scene.Action{
-			{Click: &scene.Locator{CSS: "button", Last: true}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "button", Last: true}}},
 			expectOut("c"),
-			{Click: &scene.Locator{CSS: "button", Nth: &two}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "button", Nth: &two}}},
 			expectOut("b"),
 			{Expect: &scene.ExpectAction{Locator: scene.Locator{CSS: "li", Has: &scene.Locator{Role: "button", Name: "/^B$/"}}}},
 		}},
 		{"xpath axes", "/xpath", []scene.Action{
-			{Click: &scene.Locator{Within: &scene.Locator{CSS: "li", HasText: "Beta"}, XPath: "//button"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{Within: &scene.Locator{CSS: "li", HasText: "Beta"}, XPath: "//button"}}},
 			expectOut("beta"),
-			{Click: &scene.Locator{XPath: "//span[text()='Beta']/following-sibling::button"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{XPath: "//span[text()='Beta']/following-sibling::button"}}},
 			expectOut("beta"),
-			{Click: &scene.Locator{XPath: "//span[text()='Alpha']/../button"}},
+			{Click: &scene.PointerAction{Locator: scene.Locator{XPath: "//span[text()='Alpha']/../button"}}},
 			expectOut("alpha"),
 		}},
 	} {
@@ -194,7 +194,7 @@ func TestLocators(t *testing.T) {
 		if err := sess.Navigate(ctx, base+"/frame-covered"); err != nil {
 			t.Fatal(err)
 		}
-		err := runActions(ctx, sess, scene.Action{Click: &scene.Locator{Frame: &scene.Locator{CSS: "iframe"}, Role: "button", Name: "Pay"}})
+		err := runActions(ctx, sess, scene.Action{Click: &scene.PointerAction{Locator: scene.Locator{Frame: &scene.Locator{CSS: "iframe"}, Role: "button", Name: "Pay"}}})
 		if err == nil || !strings.Contains(err.Error(), "is covered by <div#shade>") {
 			t.Fatalf("got %v, want the overlay to cover the button", err)
 		}
@@ -231,7 +231,7 @@ func checkFrameRect(ctx context.Context, t *testing.T, sess *Session, base strin
 	if err := sess.Navigate(ctx, base+"/frames"); err != nil {
 		t.Fatal(err)
 	}
-	el, err := sess.waitActionable(ctx, scene.Locator{Frame: innerFrame, Role: "button", Name: "Pay"}, pointerChecks)
+	el, err := sess.waitActionable(ctx, scene.Locator{Frame: innerFrame, Role: "button", Name: "Pay"}, actionChecks{pointer: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func checkFrameRect(ctx context.Context, t *testing.T, sess *Session, base strin
 		t.Fatal(err)
 	}
 	defer sess.Release(outer)
-	if _, err := sess.CurrentRect(outer); err != nil {
+	if _, err := sess.RefreshRect(outer); err != nil {
 		t.Fatal(err)
 	}
 	// The button is in the inner frame, which is 40px into the outer frame's content box

@@ -43,6 +43,7 @@ type Session struct {
 	theme         scene.Theme
 	x             float64
 	y             float64
+	dragging      bool // the left button is held by a drag
 	closed        bool
 }
 
@@ -186,6 +187,12 @@ func (s *Session) installOverlayScript() error {
 	fmt.Fprintf(&script, "window.__demoTheme = %s;\n", themeRaw)
 	script.WriteString(overlayJS)
 
+	// A page CSP with a nonce or a hash in style-src blocks the overlay <style>, and the cursor,
+	// the click ring, and the key HUD lose their styles. The bypass also applies to the tab of an
+	// --attach session until reel closes it.
+	if _, err := call(s.ctx, page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}); err != nil {
+		return fmt.Errorf("bypass page CSP for the overlay: %w", err)
+	}
 	if _, err := call(s.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
 		Source: script.String(),
 	}); err != nil {
@@ -302,13 +309,14 @@ func (s *Session) waitDocumentComplete(ctx context.Context) error {
 func (s *Session) verifyOverlay() error {
 	ok, err := run(s.ctx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[bool](`(() => {
 		if (window.__demoApplyHide) window.__demoApplyHide();
-		return window.__demoCursor === true && !!document.getElementById('__cur');
+		const cur = document.getElementById('__cur');
+		return window.__demoCursor === true && !!cur && getComputedStyle(cur).position === 'fixed';
 	})()`))
 	if err != nil {
 		return fmt.Errorf("verify injected cursor overlay: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("injected cursor overlay (window.__demoCursor) is not active after navigation")
+		return fmt.Errorf("injected cursor overlay (window.__demoCursor) is not active or not styled after navigation")
 	}
 	return nil
 }

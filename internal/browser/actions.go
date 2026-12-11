@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,15 +62,21 @@ func (s *Session) runAction(ctx context.Context, a scene.Action, hooks ActionHoo
 func (s *Session) runInputAction(ctx context.Context, a scene.Action) error {
 	switch {
 	case a.Click != nil:
-		return s.clickLocator(ctx, *a.Click, 1)
+		return s.click(ctx, *a.Click, 1)
 	case a.DblClick != nil:
-		return s.clickLocator(ctx, *a.DblClick, 2)
+		return s.click(ctx, *a.DblClick, 2)
 	case a.Hover != nil:
-		return s.hoverLocator(ctx, *a.Hover)
+		return s.hover(ctx, *a.Hover)
 	case a.Move != nil:
-		return s.runMove(ctx, *a.Move)
+		return s.MoveTo(ctx, *a.Move.X, *a.Move.Y, 0)
 	case a.Type != nil:
 		return s.runType(ctx, *a.Type)
+	case a.Fill != nil:
+		return s.runFill(ctx, *a.Fill)
+	case a.Check != nil:
+		return s.runCheck(ctx, *a.Check, true)
+	case a.Uncheck != nil:
+		return s.runCheck(ctx, *a.Uncheck, false)
 	case a.Key != "":
 		return s.PressKey(ctx, a.Key)
 	case a.Select != nil:
@@ -80,6 +85,8 @@ func (s *Session) runInputAction(ctx context.Context, a scene.Action) error {
 		return s.runDrag(ctx, *a.Drag)
 	case a.Scroll != nil:
 		return s.runScroll(ctx, *a.Scroll)
+	case a.Wheel != nil:
+		return s.runWheel(ctx, *a.Wheel)
 	case a.Upload != nil:
 		return s.runUpload(ctx, *a.Upload)
 	default:
@@ -141,123 +148,17 @@ func (s *Session) reload(ctx context.Context) error {
 	return s.verifyOverlay()
 }
 
-// MoveTo smoothly moves the mouse cursor from its current position to (tx, ty).
-func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration) error {
-	callCtx, cancel := s.bindContext(ctx)
-	defer cancel()
-	fx, fy := s.x, s.y
-	dist := math.Hypot(tx-fx, ty-fy)
-	if dur <= 0 {
-		ms := min(max(dist*0.75, 220), 700)
-		dur = time.Duration(ms) * time.Millisecond
-	}
-	steps := int(dur / (16 * time.Millisecond))
-	if steps < 4 {
-		steps = 4
-	}
-	for i := 1; i <= steps; i++ {
-		u := float64(i) / float64(steps)
-		e := 0.5 - math.Cos(u*math.Pi)/2 // cosine ease in-out
-		s.x = fx + (tx-fx)*e
-		s.y = fy + (ty-fy)*e
-		if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-			Type: input.DispatchMouseEventTypeMouseMoved,
-			X:    s.x,
-			Y:    s.y,
-		}); err != nil {
-			return fmt.Errorf("dispatch mouse move: %w", err)
-		}
-		if err := sleepCtx(ctx, 16*time.Millisecond); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Session) clickLocator(ctx context.Context, loc scene.Locator, clicks int) error {
-	el, err := s.pointAt(ctx, loc, inputChecks)
-	if err != nil {
-		return err
-	}
-	s.Release(el)
-	if err := sleepCtx(ctx, 120*time.Millisecond); err != nil {
-		return err
-	}
-	callCtx, cancel := s.bindContext(ctx)
-	defer cancel()
-	for c := 1; c <= clicks; c++ {
-		for _, typ := range []input.DispatchMouseEventType{
-			input.DispatchMouseEventTypeMousePressed,
-			input.DispatchMouseEventTypeMouseReleased,
-		} {
-			buttons := int64(1)
-			if typ == input.DispatchMouseEventTypeMouseReleased {
-				buttons = 0
-			}
-			if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-				Type:       typ,
-				X:          s.x,
-				Y:          s.y,
-				Button:     input.MouseButtonLeft,
-				Buttons:    buttons,
-				ClickCount: int64(c),
-			}); err != nil {
-				return fmt.Errorf("dispatch click on %s: %w", formatLocator(loc), err)
-			}
-			if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
-				return err
-			}
-		}
-	}
-	return sleepCtx(ctx, 180*time.Millisecond)
-}
-
-func (s *Session) hoverLocator(ctx context.Context, loc scene.Locator) error {
-	el, err := s.pointAt(ctx, loc, pointerChecks)
-	if err != nil {
-		return err
-	}
-	s.Release(el)
-	return nil
-}
-
-func (s *Session) runMove(ctx context.Context, m scene.MoveAction) error {
-	if m.To != nil {
-		return s.hoverLocator(ctx, *m.To)
-	}
-	return s.MoveTo(ctx, *m.X, *m.Y, 0)
-}
-
 func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
-	if err := s.clickLocator(ctx, t.Into, 1); err != nil {
+	if err := s.click(ctx, scene.PointerAction{Locator: t.Into}, 1); err != nil {
 		return err
+	}
+	if t.Clear {
+		if err := s.clearField(ctx, t.Into); err != nil {
+			return err
+		}
 	}
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	if t.Clear {
-		el, err := s.Resolve(ctx, t.Into)
-		if err != nil {
-			return err
-		}
-		res, callErr := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
-			ObjectID: el.ObjectID,
-			FunctionDeclaration: `function() {
-				this.focus();
-				if ('value' in this) {
-					this.value = '';
-					this.dispatchEvent(new Event('input', { bubbles: true }));
-				}
-			}`,
-		})
-		s.Release(el)
-		if callErr != nil {
-			return fmt.Errorf("clear input %s: %w", formatLocator(t.Into), callErr)
-		}
-		if res.ExceptionDetails != nil {
-			return fmt.Errorf("clear input %s: %s", formatLocator(t.Into), res.ExceptionDetails.Text)
-		}
-	}
-
 	delay := 55 * time.Millisecond
 	if t.Delay != nil {
 		delay = t.Delay.Duration
@@ -286,10 +187,8 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 	defer cancel()
 
 	// Show keystroke HUD on screen before dispatching so it's captured in video.
-	if _, err := call(callCtx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, kd.HUD),
-	}); err != nil {
-		return fmt.Errorf("show key HUD: %w", err)
+	if err := showKeyHUD(callCtx, kd.HUD); err != nil {
+		return err
 	}
 	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
 		return err
@@ -405,74 +304,6 @@ func (s *Session) runSelect(ctx context.Context, sel scene.SelectAction) error {
 	}
 	if !out.OK {
 		return fmt.Errorf("select in %s: %s", formatLocator(sel.In), out.Err)
-	}
-	return sleepCtx(ctx, 180*time.Millisecond)
-}
-
-func (s *Session) runDrag(ctx context.Context, d scene.DragAction) error {
-	toEl, err := s.waitActionable(ctx, d.To, pointerChecks)
-	if err != nil {
-		return fmt.Errorf("drag.to: %w", err)
-	}
-	defer s.Release(toEl)
-
-	fromEl, err := s.pointAt(ctx, d.From, pointerChecks)
-	if err != nil {
-		return fmt.Errorf("drag.from: %w", err)
-	}
-	s.Release(fromEl)
-	fx, fy := s.x, s.y
-	callCtx, cancel := s.bindContext(ctx)
-	defer cancel()
-	if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-		Type:       input.DispatchMouseEventTypeMousePressed,
-		X:          s.x,
-		Y:          s.y,
-		Button:     input.MouseButtonLeft,
-		Buttons:    1,
-		ClickCount: 1,
-	}); err != nil {
-		return fmt.Errorf("drag mouseDown: %w", err)
-	}
-	if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
-		return err
-	}
-	// The start of a drag can shift the layout, so read the drop target box now.
-	toRect, err := s.CurrentRect(toEl)
-	if err != nil {
-		return err
-	}
-	tx, ty := toRect.Center()
-
-	steps := 25
-	for i := 1; i <= steps; i++ {
-		u := float64(i) / float64(steps)
-		e := 0.5 - math.Cos(u*math.Pi)/2
-		s.x = fx + (tx-fx)*e
-		s.y = fy + (ty-fy)*e
-		if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-			Type:    input.DispatchMouseEventTypeMouseMoved,
-			X:       s.x,
-			Y:       s.y,
-			Button:  input.MouseButtonLeft,
-			Buttons: 1,
-		}); err != nil {
-			return fmt.Errorf("drag mouseMove: %w", err)
-		}
-		if err := sleepCtx(ctx, 16*time.Millisecond); err != nil {
-			return err
-		}
-	}
-
-	if _, err := call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-		Type:       input.DispatchMouseEventTypeMouseReleased,
-		X:          s.x,
-		Y:          s.y,
-		Button:     input.MouseButtonLeft,
-		Buttons:    0,
-		ClickCount: 1,
-	}); err != nil {
-		return fmt.Errorf("drag mouseUp: %w", err)
 	}
 	return sleepCtx(ctx, 180*time.Millisecond)
 }
@@ -706,7 +537,7 @@ func (s *Session) runJS(ctx context.Context, expr string) error {
 		return fmt.Errorf("js evaluation failed: %w", err)
 	}
 	if res.ExceptionDetails != nil {
-		return fmt.Errorf("js exception: %s", res.ExceptionDetails.Text)
+		return fmt.Errorf("js exception: %s", exceptionText(res.ExceptionDetails))
 	}
 	return nil
 }

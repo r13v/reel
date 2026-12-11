@@ -290,7 +290,7 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	}
 	wantReplaced := "x"
 	for _, a := range []scene.Action{
-		{Click: &scene.Locator{CSS: "#edit"}},
+		{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "#edit"}}},
 		{Key: selectAll},
 		{Key: "x"},
 		{Expect: &scene.ExpectAction{Locator: scene.Locator{CSS: "#edit"}, Value: &wantReplaced}},
@@ -339,7 +339,7 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 			{
 				Say: "Filter open tasks.",
 				Do: []scene.Action{
-					{Click: &scene.Locator{Role: "button", Name: "Open only"}},
+					{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Open only"}}},
 					{Wait: &scene.WaitAction{Locator: scene.Locator{Text: "3 tasks · Open only"}}},
 				},
 				Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#count"}}},
@@ -348,7 +348,7 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 				Say:     "Save view.",
 				Chapter: "Save view",
 				Do: []scene.Action{
-					{Click: &scene.Locator{Role: "button", Name: "Save view"}},
+					{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Save view"}}},
 					{Type: &scene.TypeAction{Into: scene.Locator{Label: "View name"}, Text: "Open work"}},
 					{Key: "Tab"},
 					{Key: "Tab"},

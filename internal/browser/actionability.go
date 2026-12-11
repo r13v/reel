@@ -21,17 +21,16 @@ const actionTimeout = 5 * time.Second
 type actionChecks struct {
 	// enabled: the element is not disabled and not aria-disabled.
 	enabled bool
-	// pointer: the center of the element is the same in two animation frames, and the
+	// pointer: the target point (at, or the center) is the same in two animation frames, and the
 	// element (or a descendant) receives a pointer event there.
 	pointer bool
 	// attached: the element must be in the document but need not be visible.
 	attached bool
+	// at: the point inside the element for the cursor and the pointer check; nil is the center.
+	at *scene.Position
 }
 
-var (
-	pointerChecks = actionChecks{pointer: true}
-	inputChecks   = actionChecks{enabled: true, pointer: true}
-)
+var inputChecks = actionChecks{enabled: true, pointer: true}
 
 // errNotReady marks a failure that can pass later, when the page changes: the locator
 // matches no element or several elements, or the element fails a check.
@@ -75,9 +74,11 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            el.ObjectID,
 		FunctionDeclaration: jsCheckActionable,
-		Arguments:           []*cdpruntime.CallArgument{{Value: mustJSON(checks.enabled)}, {Value: mustJSON(checks.pointer)}},
-		AwaitPromise:        &await,
-		ReturnByValue:       &byValue,
+		Arguments: []*cdpruntime.CallArgument{
+			{Value: mustJSON(checks.enabled)}, {Value: mustJSON(checks.pointer)}, {Value: mustJSON(checks.at)},
+		},
+		AwaitPromise:  &await,
+		ReturnByValue: &byValue,
 	})
 	if err == nil && res.ExceptionDetails != nil {
 		err = errors.New(res.ExceptionDetails.Text)
@@ -85,6 +86,7 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 	var out struct {
 		Reason string `json:"reason"`
 		Rect   Rect   `json:"rect"`
+		Point  Point  `json:"point"`
 	}
 	if err == nil {
 		err = json.Unmarshal(res.Result.Value, &out)
@@ -98,29 +100,30 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 		return nil, notReadyError{fmt.Errorf("%s %s", formatLocator(loc), out.Reason)}
 	}
 	el.Rect = out.Rect
+	el.Point = out.Point
 	return el, nil
 }
 
-// pointAt waits until loc is actionable and moves the cursor onto the center of its element.
-// Layout can shift, and the page can replace the element, while the cursor moves. So pointAt
-// locates the element again after the move and follows it to its new center. The caller
-// releases the element.
+// pointAt waits until loc is actionable and moves the cursor onto its element, at checks.at
+// or the center. Layout can shift, and the page can replace the element, while the cursor
+// moves. So pointAt locates the element again after the move and follows it to the new point.
+// The caller releases the element.
 func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionChecks) (*Element, error) {
 	el, err := s.waitActionable(ctx, loc, checks)
 	if err != nil {
 		return nil, err
 	}
-	cx, cy := el.Rect.Center()
+	p := el.Point
 	s.Release(el)
-	if err := s.MoveTo(ctx, cx, cy, 0); err != nil {
+	if err := s.MoveTo(ctx, p.X, p.Y, 0); err != nil {
 		return nil, err
 	}
 	el, err = s.waitActionable(ctx, loc, checks)
 	if err != nil {
 		return nil, err
 	}
-	if nx, ny := el.Rect.Center(); math.Hypot(nx-cx, ny-cy) >= 1 {
-		if err := s.MoveTo(ctx, nx, ny, 120*time.Millisecond); err != nil {
+	if math.Hypot(el.Point.X-p.X, el.Point.Y-p.Y) >= 1 {
+		if err := s.MoveTo(ctx, el.Point.X, el.Point.Y, 120*time.Millisecond); err != nil {
 			s.Release(el)
 			return nil, err
 		}
@@ -128,27 +131,38 @@ func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionC
 	return el, nil
 }
 
-// jsCheckActionable returns {reason} for the first failed check, or {rect} when the element
-// passes them all. For an element in a frame, the hit test runs at each frame level.
-const jsCheckActionable = `async function(wantEnabled, wantPointer) {` + jsViewRect + `
+// jsCheckActionable returns {reason} for the first failed check, or {rect, point} when the
+// element passes them all. The point is at pos, a scene.Position, or at the center. For an
+// element in a frame, the hit test runs at each frame level.
+const jsCheckActionable = `async function(wantEnabled, wantPointer, pos) {` + jsViewRect + `
 	if (wantEnabled && (this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true')) {
 		return { reason: 'is disabled' };
 	}
-	if (!wantPointer) return { rect: viewRect(this) };
-` + jsScrollIntoViewIfOutside + `
-	const center = (el) => {
-		const b = el.getBoundingClientRect();
-		return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+	const offset = () => {
+		const b = this.getBoundingClientRect();
+		if (!pos) return { x: b.width / 2, y: b.height / 2 };
+		return pos.RX != null ? { x: pos.RX * b.width, y: pos.RY * b.height } : { x: pos.X, y: pos.Y };
 	};
-	const before = center(this);
+	const result = () => {
+		const o = offset(), r = viewRect(this);
+		return { rect: r, point: { x: r.x + o.x, y: r.y + o.y } };
+	};
+	if (!wantPointer) return result();
+` + jsScrollIntoViewIfOutside + `
+	const point = () => {
+		const b = this.getBoundingClientRect(), o = offset();
+		return { x: b.x + o.x, y: b.y + o.y, out: o.x >= b.width || o.y >= b.height };
+	};
+	const before = point();
 	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 	await frame();
 	await frame();
-	const now = center(this);
-	// The cursor targets the center, so an animation that keeps the center in place, such as
-	// a pulse, does not make the element unstable.
+	const now = point();
+	if (now.out) return { reason: 'position is outside the element' };
+	// Only the point the cursor targets must stay, so an animation that keeps it in place, such
+	// as a pulse around the center, does not make the element unstable.
 	if (Math.abs(now.x - before.x) >= 1 || Math.abs(now.y - before.y) >= 1) {
-		return { reason: 'is not stable (its center moves)' };
+		return { reason: 'is not stable (the target point moves)' };
 	}
 	const name = (el) => {
 		const bits = [el.tagName.toLowerCase()];
@@ -162,7 +176,7 @@ const jsCheckActionable = `async function(wantEnabled, wantPointer) {` + jsViewR
 	for (;;) {
 		const root = target.getRootNode();
 		const hit = (root.elementFromPoint ? root : target.ownerDocument).elementFromPoint(x, y);
-		if (!hit) return { reason: 'is outside the viewport' };
+		if (!hit) return { reason: pos ? 'position is outside the viewport; scroll the page first' : 'is outside the viewport' };
 		const label = hit.closest('label');
 		if (hit !== target && !target.contains(hit) && !(label && label.control === target)) {
 			return { reason: 'is covered by ' + name(hit) };
@@ -174,5 +188,5 @@ const jsCheckActionable = `async function(wantEnabled, wantPointer) {` + jsViewR
 		y += o.y;
 		target = f;
 	}
-	return { rect: viewRect(this) };
+	return result();
 }`

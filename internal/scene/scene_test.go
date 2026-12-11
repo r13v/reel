@@ -102,7 +102,7 @@ beats:
       - dblclick: {testid: row-1}
       - hover: {text: Details}
       - move: {x: 100, y: 200}
-      - move: {to: {css: "#target"}}
+      - click: {css: canvas, position: {rx: 0.5, ry: 0.25}, button: right, modifiers: [Shift, Cmd]}
       - type: {into: {label: Title}, text: "Hello", clear: true, delay: 50ms}
       - key: Cmd+K
       - select: {in: {label: Status}, value: open}
@@ -117,6 +117,12 @@ beats:
           - wait: {css: ".spinner", hidden: true}
       - js: "window.scrollTo(0, 0)"
       - dialog: {accept: true, text: "confirm-name"}
+      - fill: {into: {label: Query}, text: "{\"a\": 1}"}
+      - check: {role: switch, name: Wi-Fi}
+      - uncheck: {label: Remember me}
+      - wheel: {css: "#map", position: {x: 10, y: 20}, dy: -360}
+      - wheel: {dx: 120}
+      - drag: {from: {css: ".handle"}, position: {rx: 0, ry: 0.5}, dx: 240, dy: -80}
     camera:
       zoom: {css: "#panel", scale: 1.8}
       highlight: {testid: row-1}
@@ -142,6 +148,21 @@ beats:
 	uploadPath := s.Beats[2].Do[13].Upload.Files[0]
 	if !filepath.IsAbs(uploadPath) || filepath.Base(uploadPath) != "fixture.txt" {
 		t.Fatalf("expected resolved upload path, got %q", uploadPath)
+	}
+	checkPointerOptions(t, s.Beats[2].Do)
+}
+
+// checkPointerOptions checks the inline locator and options of click, wheel, and drag.
+func checkPointerOptions(t *testing.T, do []Action) {
+	t.Helper()
+	if c := do[7].Click; c == nil || c.CSS != "canvas" || *c.Position.RY != 0.25 || c.Button != "right" || len(c.Modifiers) != 2 {
+		t.Fatalf("expected click with options, got %+v", c)
+	}
+	if w := do[23].Wheel; w == nil || w.CSS != "#map" || *w.Position.Y != 20 || w.DY != -360 {
+		t.Fatalf("expected wheel over #map, got %+v", w)
+	}
+	if d := do[25].Drag; d == nil || d.To != nil || d.DX != 240 || d.DY != -80 || *d.Position.RX != 0 {
+		t.Fatalf("expected relative drag, got %+v", d)
 	}
 }
 
@@ -222,7 +243,7 @@ beats:
     do:
       - key: Comand+K
 `,
-			wantErr: "unknown key modifier",
+			wantErr: "unknown modifier",
 		},
 		{
 			name: "invalid provider",
@@ -349,6 +370,102 @@ beats:
       - wait: {css: .toast, last: true, hidden: true}
 `,
 			wantErr: "hidden counts every match",
+		},
+		{
+			name: "position with both pairs",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: canvas, position: {x: 1, y: 2, rx: 0.5, ry: 0.5}}
+`,
+			wantErr: "set either x and y, or rx and ry",
+		},
+		{
+			name: "position ratio of 1",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - hover: {css: canvas, position: {rx: 1, ry: 0.5}}
+`,
+			wantErr: "rx and ry must be >= 0 and < 1",
+		},
+		{
+			name: "hover with button",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - hover: {css: canvas, button: right}
+`,
+			wantErr: "apply to click and dblclick only",
+		},
+		{
+			name: "unknown modifier",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: a, modifiers: [Hyper]}
+`,
+			wantErr: "unknown modifier \"Hyper\"",
+		},
+		{
+			name: "drag with to and dx",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - drag: {from: {css: a}, to: {css: b}, dx: 10}
+`,
+			wantErr: "either to or dx/dy",
+		},
+		{
+			name: "wheel without delta",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - wheel: {css: canvas}
+`,
+			wantErr: "non-zero dx or dy",
+		},
+		{
+			name: "unknown mouse button",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - click: {css: a, button: back}
+`,
+			wantErr: "button \"back\" must be one of",
+		},
+		{
+			name: "move without y",
+			yaml: `
+url: http://localhost:3000
+voice: {provider: say}
+beats:
+  - say: hi
+    do:
+      - move: {x: 10}
+`,
+			wantErr: "to point at an element, use hover",
 		},
 		{
 			name: "empty locator",

@@ -27,6 +27,12 @@ type Rect struct {
 	H float64 `json:"h"`
 }
 
+// Point is a point in top-level viewport coordinates.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
 // Center returns the midpoint of the rectangle.
 func (r Rect) Center() (float64, float64) {
 	return r.X + r.W/2, r.Y + r.H/2
@@ -36,6 +42,7 @@ func (r Rect) Center() (float64, float64) {
 type Element struct {
 	ObjectID cdpruntime.RemoteObjectID
 	Rect     Rect
+	Point    Point // where the cursor goes; set by the actionability check
 	Tag      string
 	Desc     string
 	group    string
@@ -336,6 +343,12 @@ func exceptionText(d *cdpruntime.ExceptionDetails) string {
 	if d.Exception != nil && d.Exception.Description != "" {
 		return strings.SplitN(d.Exception.Description, "\n", 2)[0]
 	}
+	if d.Exception != nil && d.Exception.Type == cdpruntime.RemoteObjectTypeString {
+		var s string
+		if json.Unmarshal(d.Exception.Value, &s) == nil {
+			return s
+		}
+	}
 	return d.Text
 }
 
@@ -447,11 +460,6 @@ func mustJSON(v any) []byte {
 		panic(err)
 	}
 	return b
-}
-
-// CurrentRect reads el's current viewport bounding rect without scrolling.
-func (s *Session) CurrentRect(el *Element) (Rect, error) {
-	return s.measure(el, `function() {`+jsViewRect+` return viewRect(this); }`)
 }
 
 // RefreshRect scrolls el into view if outside the viewport and returns its fresh bounding rect.

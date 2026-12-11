@@ -120,25 +120,29 @@ func (b Beat) IsSlide() bool {
 
 // Action represents a single browser action. Exactly one field must be set.
 type Action struct {
-	Goto     string        `yaml:"goto,omitempty"`
-	Back     *bool         `yaml:"back,omitempty"`
-	Reload   *bool         `yaml:"reload,omitempty"`
-	Click    *Locator      `yaml:"click,omitempty"`
-	DblClick *Locator      `yaml:"dblclick,omitempty"`
-	Hover    *Locator      `yaml:"hover,omitempty"`
-	Move     *MoveAction   `yaml:"move,omitempty"`
-	Type     *TypeAction   `yaml:"type,omitempty"`
-	Key      string        `yaml:"key,omitempty"`
-	Select   *SelectAction `yaml:"select,omitempty"`
-	Drag     *DragAction   `yaml:"drag,omitempty"`
-	Scroll   *ScrollAction `yaml:"scroll,omitempty"`
-	Upload   *UploadAction `yaml:"upload,omitempty"`
-	Dialog   *DialogAction `yaml:"dialog,omitempty"`
-	Wait     *WaitAction   `yaml:"wait,omitempty"`
-	Pause    *Duration     `yaml:"pause,omitempty"`
-	Expect   *ExpectAction `yaml:"expect,omitempty"`
-	Skip     []Action      `yaml:"skip,omitempty"`
-	JS       string        `yaml:"js,omitempty"`
+	Goto     string         `yaml:"goto,omitempty"`
+	Back     *bool          `yaml:"back,omitempty"`
+	Reload   *bool          `yaml:"reload,omitempty"`
+	Click    *PointerAction `yaml:"click,omitempty"`
+	DblClick *PointerAction `yaml:"dblclick,omitempty"`
+	Hover    *PointerAction `yaml:"hover,omitempty"`
+	Move     *MoveAction    `yaml:"move,omitempty"`
+	Type     *TypeAction    `yaml:"type,omitempty"`
+	Fill     *FillAction    `yaml:"fill,omitempty"`
+	Check    *Locator       `yaml:"check,omitempty"`
+	Uncheck  *Locator       `yaml:"uncheck,omitempty"`
+	Key      string         `yaml:"key,omitempty"`
+	Select   *SelectAction  `yaml:"select,omitempty"`
+	Drag     *DragAction    `yaml:"drag,omitempty"`
+	Scroll   *ScrollAction  `yaml:"scroll,omitempty"`
+	Wheel    *WheelAction   `yaml:"wheel,omitempty"`
+	Upload   *UploadAction  `yaml:"upload,omitempty"`
+	Dialog   *DialogAction  `yaml:"dialog,omitempty"`
+	Wait     *WaitAction    `yaml:"wait,omitempty"`
+	Pause    *Duration      `yaml:"pause,omitempty"`
+	Expect   *ExpectAction  `yaml:"expect,omitempty"`
+	Skip     []Action       `yaml:"skip,omitempty"`
+	JS       string         `yaml:"js,omitempty"`
 }
 
 // Locator identifies exactly one visible element on the page. A text value written as
@@ -170,11 +174,30 @@ func (l Locator) HasAnchor() bool {
 		l.Alt != "" || l.Text != "" || l.CSS != "" || l.XPath != ""
 }
 
-// MoveAction moves the cursor either to a located element or to viewport coordinates.
-type MoveAction struct {
-	To *Locator `yaml:"to,omitempty"`
+// PointerAction points the cursor at an element for click, dblclick, or hover. Position
+// picks the point inside the element (the center by default). Button and Modifiers apply to
+// click and dblclick.
+type PointerAction struct {
+	Locator   `yaml:",inline"`
+	Position  *Position `yaml:"position,omitempty"`
+	Button    string    `yaml:"button,omitempty"`
+	Modifiers []string  `yaml:"modifiers,omitempty"`
+}
+
+// Position is a point inside an element, measured from its top-left corner: X and Y in pixels of
+// the element box as drawn, or RX and RY as fractions of its width and height (0 <= r < 1).
+// Set one pair.
+type Position struct {
 	X  *float64 `yaml:"x,omitempty"`
 	Y  *float64 `yaml:"y,omitempty"`
+	RX *float64 `yaml:"rx,omitempty"`
+	RY *float64 `yaml:"ry,omitempty"`
+}
+
+// MoveAction moves the cursor to viewport coordinates.
+type MoveAction struct {
+	X *float64 `yaml:"x,omitempty"`
+	Y *float64 `yaml:"y,omitempty"`
 }
 
 // TypeAction clicks/focuses an element and types text into it.
@@ -185,6 +208,13 @@ type TypeAction struct {
 	Delay *Duration `yaml:"delay,omitempty"`
 }
 
+// FillAction replaces the value of an input, a textarea, or a contenteditable element with
+// Text at once.
+type FillAction struct {
+	Into Locator `yaml:"into"`
+	Text string  `yaml:"text"`
+}
+
 // SelectAction selects an option in a <select> element by value or visible label.
 type SelectAction struct {
 	In    Locator `yaml:"in"`
@@ -192,10 +222,15 @@ type SelectAction struct {
 	Label string  `yaml:"label,omitempty"`
 }
 
-// DragAction drags from one located element to another.
+// DragAction presses the mouse on From (at Position, or its center), moves to the center of
+// To or by DX and DY pixels, and releases. Chrome starts a native HTML5 drag on its own when
+// From is draggable.
 type DragAction struct {
-	From Locator `yaml:"from"`
-	To   Locator `yaml:"to"`
+	From     Locator   `yaml:"from"`
+	Position *Position `yaml:"position,omitempty"`
+	To       *Locator  `yaml:"to,omitempty"`
+	DX       float64   `yaml:"dx,omitempty"`
+	DY       float64   `yaml:"dy,omitempty"`
 }
 
 // ScrollAction scrolls the page or a specific element.
@@ -203,6 +238,15 @@ type ScrollAction struct {
 	Target *Locator `yaml:"target,omitempty"`
 	X      int      `yaml:"x,omitempty"`
 	Y      int      `yaml:"y,omitempty"`
+}
+
+// WheelAction turns the mouse wheel by DX and DY pixels over an element (at Position, or its
+// center), or at the cursor when no locator is set.
+type WheelAction struct {
+	Locator  `yaml:",inline"`
+	Position *Position `yaml:"position,omitempty"`
+	DX       float64   `yaml:"dx,omitempty"`
+	DY       float64   `yaml:"dy,omitempty"`
 }
 
 // UploadAction attaches files to an <input type="file"> element.
