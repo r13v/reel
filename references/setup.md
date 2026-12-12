@@ -14,8 +14,10 @@ If `reel` is not installed, install it for the current platform:
 
 - **macOS (Homebrew Cask):**
   ```bash
+  brew trust r13v/apps
   brew install --cask r13v/apps/reel
   ```
+  Homebrew loads casks only from trusted third-party taps, so `brew trust` runs once before the first install or update.
 - **macOS or Linux (one-line installer):**
   ```bash
   curl -fsSL https://github.com/r13v/reel/releases/latest/download/install.sh | sh
