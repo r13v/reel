@@ -9,6 +9,7 @@ import (
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
@@ -149,6 +150,17 @@ func (sc screen) checkFrame(data []byte) error {
 			cfg.Width, cfg.Height, w, h, sc.vp.Width, sc.vp.Height, sc.vp.DeviceScaleFactor)
 	}
 	return nil
+}
+
+// scaledFrame reports whether Chrome scaled the JPEG frame down from the size in its metadata,
+// which is in window CSS pixels. Chrome sometimes scales a frame to the emulated screen, such as
+// a 500x640 window of a 320x640 viewport to 320x410, which the render cannot crop to the video.
+func (sc screen) scaledFrame(data []byte, m *page.ScreencastFrameMetadata) (bool, error) {
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return false, fmt.Errorf("read captured frame: %w", err)
+	}
+	return float64(cfg.Width) < math.Floor(m.DeviceWidth*sc.dpr) || float64(cfg.Height) < math.Floor(m.DeviceHeight*sc.dpr), nil
 }
 
 // inputPoint converts a point in CSS pixels of the page to the point of an Input event, which
