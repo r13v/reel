@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<title>Browser</title>
+<style>
+	body { font: 16px sans-serif; margin: 20px; }
+	iframe { position: absolute; left: 400px; top: 150px; width: 500px; height: 300px; border: 4px solid #333; }
+</style>
+</head>
+<body>
+<div id="out">-</div>
+<nav><a href="/browser/inbox">Inbox</a> <a href="/browser/settings">Settings</a></nav>
+<h1 id="view"></h1>
+<button id="delete">Delete project</button>
+<iframe id="outer" src="/frame"></iframe>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	// Like a router: links change the URL with pushState and render without a page load.
+	const render = () => { document.getElementById("view").textContent = "View " + location.pathname.split("/")[2]; };
+	render();
+	for (const a of document.querySelectorAll("nav a")) {
+		a.addEventListener("click", (e) => { e.preventDefault(); history.pushState({}, "", a.href); render(); });
+	}
+	addEventListener("popstate", render);
+	document.getElementById("delete").addEventListener("click", () => out(confirm("Delete the project?") ? "deleted" : "kept"));
+</script>
+</body>
+</html>

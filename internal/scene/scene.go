@@ -232,7 +232,8 @@ type TypeAction struct {
 }
 
 // FillAction replaces the value of an input, a textarea, or a contenteditable element with
-// Text at once.
+// Text at once. For a range, date, time, datetime-local, color, month, or week input, Text is
+// the value.
 type FillAction struct {
 	Into Locator `yaml:"into"`
 	Text string  `yaml:"text"`

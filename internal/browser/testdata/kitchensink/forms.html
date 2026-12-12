@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+<head>
+<title>Forms</title>
+<style>
+	body { font: 16px sans-serif; margin: 20px; }
+	.listbox { position: absolute; margin: 0; padding: 4px 0; list-style: none; background: #fff; border: 1px solid #888; }
+	.listbox li { padding: 4px 12px; cursor: pointer; }
+	tr .row-action { visibility: hidden; }
+	tr:hover .row-action { visibility: visible; }
+	#flash { padding: 8px; background: #dfd; width: 300px; }
+	#flash a { float: right; cursor: pointer; }
+	.tag { display: inline-block; margin: 2px; padding: 2px 6px; background: #eef; }
+</style>
+</head>
+<body>
+<div id="out">-</div>
+
+<div id="flash">You logged into a secure area!<a class="close">×</a></div>
+
+<label>Volume <input id="vol" type="range" min="0" max="100" value="20"></label>
+<label>Due date <input id="due" type="date"></label>
+<label>Start <input id="start" type="date" value="2020-01-01" readonly></label>
+<label>Note <input id="note" value="draft" readonly></label>
+<label>Meeting <input id="meeting" type="datetime-local"></label>
+<label>Accent <input id="accent" type="color"></label>
+<iframe id="settings" srcdoc="<label>Brightness <input type=range value=10 oninput=&quot;parent.document.getElementById('out').textContent = 'brightness ' + this.value&quot;></label>"></iframe>
+
+<p><label for="country">Country</label> <button id="country" role="combobox" aria-expanded="false">Choose</button></p>
+<p><input id="city" placeholder="Search city" autocomplete="off"></p>
+<p><input id="tag" placeholder="Add tag"><span id="tags"></span></p>
+
+<table>
+	<tr><td>Alpha</td><td><button class="row-action">Delete</button></td></tr>
+	<tr><td>Beta</td><td><button class="row-action">Delete</button></td></tr>
+</table>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	const $ = (id) => document.getElementById(id);
+
+	document.querySelector("#flash .close").addEventListener("click", () => $("flash").remove());
+
+	// Like React, the slider ignores values that a script sets: only native edits change it.
+	Object.defineProperty($("vol"), "value", {
+		get() { return Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(this); },
+		set() {},
+	});
+	$("vol").addEventListener("input", (e) => out("vol " + e.target.value));
+	$("due").addEventListener("change", (e) => out("due " + e.target.value));
+	$("meeting").addEventListener("change", (e) => out("meeting " + e.target.value));
+	$("accent").addEventListener("change", (e) => out("accent " + e.target.value));
+	$("start").addEventListener("change", (e) => out("start " + e.target.value + (e.target.readOnly ? " while read-only" : "")));
+	// Like an edit mode: the fields become editable 1 s later.
+	$("note").addEventListener("input", (e) => out("note " + e.target.value + (e.target.readOnly ? " while read-only" : "")));
+	window.unlockLater = () => setTimeout(() => { $("start").readOnly = $("note").readOnly = false; }, 1000);
+
+	// Like Radix and MUI: the listbox is a portal at the end of <body>, outside the combobox.
+	function openListbox(anchor, options, pick) {
+		document.querySelector(".listbox")?.remove();
+		const ul = document.createElement("ul"), r = anchor.getBoundingClientRect();
+		ul.className = "listbox";
+		ul.setAttribute("role", "listbox");
+		ul.style.left = r.left + scrollX + "px";
+		ul.style.top = r.bottom + scrollY + "px";
+		for (const o of options) {
+			const li = document.createElement("li");
+			li.setAttribute("role", "option");
+			li.textContent = o;
+			li.addEventListener("click", () => { ul.remove(); pick(o); });
+			ul.append(li);
+		}
+		document.body.append(ul);
+	}
+	$("country").addEventListener("click", (e) => {
+		e.target.setAttribute("aria-expanded", "true");
+		openListbox(e.target, ["Germany", "France", "Japan"], (o) => {
+			e.target.setAttribute("aria-expanded", "false");
+			e.target.textContent = o;
+			out("country " + o);
+		});
+	});
+
+	// The suggestions arrive 300 ms after the last key, like a debounced server search.
+	let timer;
+	$("city").addEventListener("input", (e) => {
+		clearTimeout(timer);
+		document.querySelector(".listbox")?.remove();
+		const q = e.target.value.toLowerCase();
+		timer = setTimeout(() => {
+			const hits = ["Paris", "Parma", "Prague", "Porto"].filter((c) => c.toLowerCase().startsWith(q));
+			if (hits.length) openListbox(e.target, hits, (c) => { e.target.value = c; out("city " + c); });
+		}, 300);
+	});
+
+	$("tag").addEventListener("keydown", (e) => {
+		if (e.key !== "Enter" || !e.target.value) return;
+		const span = document.createElement("span"), x = document.createElement("button");
+		span.className = "tag";
+		span.textContent = e.target.value;
+		x.textContent = "×";
+		x.setAttribute("aria-label", "Remove " + e.target.value);
+		x.addEventListener("click", () => { span.remove(); out("tags " + tagNames()); });
+		span.append(x);
+		$("tags").append(span);
+		e.target.value = "";
+		out("tags " + tagNames());
+	});
+	const tagNames = () => [...document.querySelectorAll(".tag")].map((t) => t.firstChild.textContent).join(",");
+
+	for (const b of document.querySelectorAll(".row-action")) {
+		b.addEventListener("click", () => out("delete " + b.closest("tr").cells[0].textContent));
+	}
+</script>
+</body>
+</html>

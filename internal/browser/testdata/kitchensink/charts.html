@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<title>Charts</title>
+<style>
+	body { font: 16px sans-serif; margin: 20px; }
+	#tip { position: absolute; padding: 4px; background: #222; color: #fff; pointer-events: none; }
+	canvas { display: block; margin-top: 20px; background: #f8f8f8; }
+</style>
+</head>
+<body>
+<div id="out">-</div>
+<svg id="bars" width="400" height="200" viewBox="0 0 400 200">
+	<g transform="translate(20 0)">
+		<rect data-month="Jan" x="0" y="120" width="60" height="80" fill="#69c"></rect>
+		<rect data-month="Feb" x="100" y="60" width="60" height="140" fill="#69c"></rect>
+		<rect data-month="Mar" x="200" y="20" width="60" height="180" fill="#69c"></rect>
+	</g>
+</svg>
+<div id="tip" hidden></div>
+<canvas id="series" width="600" height="200"></canvas>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	const tip = document.getElementById("tip");
+	for (const r of document.querySelectorAll("#bars rect")) {
+		r.addEventListener("mouseenter", (e) => {
+			tip.textContent = r.dataset.month + ": " + r.getAttribute("height");
+			tip.style.left = e.pageX + 10 + "px";
+			tip.style.top = e.pageY + 10 + "px";
+			tip.hidden = false;
+		});
+		r.addEventListener("mouseleave", () => { tip.hidden = true; });
+	}
+
+	// Like ECharts: a brush selection on the canvas zooms to the selected x range,
+	// and a click hit-tests the points.
+	const c = document.getElementById("series"), g = c.getContext("2d");
+	const points = Array.from({ length: 12 }, (_, i) => ({ x: 25 + i * 50, y: 100 + 60 * Math.sin(i) }));
+	g.strokeStyle = "#c33";
+	g.beginPath();
+	points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+	g.stroke();
+	points.forEach((p) => g.fillRect(p.x - 4, p.y - 4, 8, 8));
+	let start = null;
+	c.addEventListener("pointerdown", (e) => { start = e.offsetX; });
+	c.addEventListener("pointerup", (e) => {
+		const a = Math.round(Math.min(start, e.offsetX)), b = Math.round(Math.max(start, e.offsetX));
+		if (b - a > 5) return out("zoom " + a + "-" + b);
+		const hit = points.findIndex((p) => Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 8);
+		out(hit < 0 ? "miss" : "point " + hit);
+	});
+</script>
+</body>
+</html>

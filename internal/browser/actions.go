@@ -154,6 +154,28 @@ func (s *Session) reload(ctx context.Context) error {
 }
 
 func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
+	el, err := s.waitActionable(ctx, t.Into, actionChecks{})
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	byValue := true
+	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		ObjectID:            el.ObjectID,
+		FunctionDeclaration: `function() {` + jsPicker + ` return !!picker(this); }`,
+		ReturnByValue:       &byValue,
+	})
+	s.Release(el)
+	if err == nil && res.ExceptionDetails != nil {
+		err = fmt.Errorf("%s", exceptionText(res.ExceptionDetails))
+	}
+	if err != nil {
+		return fmt.Errorf("type: %w", err)
+	}
+	if string(res.Result.Value) == "true" {
+		return fmt.Errorf("type: %s has a picker in place of text; use fill", formatLocator(t.Into))
+	}
 	if err := s.click(ctx, scene.PointerAction{Locator: t.Into}, 1); err != nil {
 		return err
 	}
@@ -162,8 +184,6 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 			return err
 		}
 	}
-	callCtx, cancel := s.bindContext(ctx)
-	defer cancel()
 	delay := 55 * time.Millisecond
 	if t.Delay != nil {
 		delay = t.Delay.Duration

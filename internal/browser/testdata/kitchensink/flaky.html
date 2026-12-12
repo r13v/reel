@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+<title>Flaky</title>
+<style>
+	body { font: 16px sans-serif; margin: 0; }
+	header { position: sticky; top: 0; height: 80px; background: #333; color: #fff; z-index: 5; }
+	main { padding: 20px; }
+	#list { height: 300px; overflow-y: auto; position: relative; border: 1px solid; width: 300px; }
+	#list .row { position: absolute; left: 0; height: 30px; }
+	#late { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 20; }
+	#late div { margin: 300px auto; width: 300px; padding: 20px; background: #fff; }
+</style>
+</head>
+<body>
+<header>Sticky header <button id="menu">Menu</button><span id="tip" hidden style="position: absolute; left: 0; top: 0; width: 400px; height: 80px; background: #555">Tip</span></header>
+<main>
+<div id="out">-</div>
+<table id="live"></table>
+<div id="list"><div id="spacer"></div></div>
+<div style="height: 1500px"></div>
+<button id="archive">Archive</button>
+<div style="height: 1500px"></div>
+</main>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	const $ = (id) => document.getElementById(id);
+
+	// Like a dashboard: the counters change every 100 ms, and a press rebuilds the table from
+	// new nodes 25 ms later, before the button is released.
+	let tick = 1;
+	function renderLive() {
+		$("live").innerHTML = ["Server A", "Server B"].map((s) =>
+			`<tr><td>${s}</td><td class="n">${tick}</td><td><button data-server="${s}">Ack</button></td></tr>`).join("");
+	}
+	renderLive();
+	setInterval(() => { tick++; for (const n of document.querySelectorAll("#live .n")) n.textContent = tick; }, 100);
+	$("live").addEventListener("mousedown", () => setTimeout(renderLive, 25));
+	$("live").addEventListener("click", (e) => { if (e.target.dataset.server) out("ack " + e.target.dataset.server); });
+
+	// Like a virtualized grid: only the rows in view exist in the DOM.
+	const rowH = 30, rows = 1000, list = $("list");
+	$("spacer").style.height = rowH * rows + "px";
+	function renderRows() {
+		list.querySelectorAll(".row").forEach((r) => r.remove());
+		const first = Math.floor(list.scrollTop / rowH);
+		for (let i = first; i < Math.min(rows, first + 12); i++) {
+			const r = document.createElement("button");
+			r.className = "row";
+			r.style.top = i * rowH + "px";
+			r.textContent = "Row " + i;
+			r.addEventListener("click", () => out("row " + i));
+			list.append(r);
+		}
+	}
+	renderRows();
+	list.addEventListener("scroll", renderRows);
+
+	$("menu").addEventListener("click", () => out("menu y" + scrollY));
+	$("menu").addEventListener("dblclick", () => out("menu twice y" + scrollY));
+	// A tip covers the Menu button in the sticky header for 1 s.
+	window.showTip = () => {
+		$("tip").hidden = false;
+		setTimeout(() => { $("tip").hidden = true; }, 1000);
+	};
+	$("archive").addEventListener("click", () => out("archived"));
+
+	// Like a cookie banner: a modal covers the page 300 ms later.
+	window.lateModal = () => setTimeout(() => {
+		const m = document.createElement("div");
+		m.id = "late";
+		m.innerHTML = '<div role="dialog">We use cookies <button>Accept</button></div>';
+		m.querySelector("button").addEventListener("click", () => m.remove());
+		document.body.append(m);
+	}, 300);
+</script>
+</body>
+</html>

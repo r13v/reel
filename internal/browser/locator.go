@@ -522,16 +522,21 @@ const toScreen = (r) => {
 };
 `
 
-// jsScrollIntoViewIfOutside centers this element in the view when part of it is outside its
-// own viewport or the top-level viewport. It needs jsViewRect.
+// jsScrollIntoViewIfOutside centers this element in the view when part of it is outside the
+// viewport of its own frame or of any frame around it. It needs jsViewRect.
 const jsScrollIntoViewIfOutside = `
 	{
 		const r = this.getBoundingClientRect();
-		const v = viewRect(this);
-		const win = this.ownerDocument.defaultView;
-		if (r.top < 0 || r.left < 0 || r.bottom > win.innerHeight || r.right > win.innerWidth ||
-			v.y < 0 || v.x < 0 || v.y + v.h > window.top.innerHeight || v.x + v.w > window.top.innerWidth) {
-			this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+		let x = r.x, y = r.y;
+		for (let win = this.ownerDocument.defaultView; ; win = win.parent) {
+			if (x < 0 || y < 0 || x + r.width > win.innerWidth || y + r.height > win.innerHeight) {
+				this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+				break;
+			}
+			if (!win.frameElement) break;
+			const o = frameOffset(win.frameElement);
+			x += o.x;
+			y += o.y;
 		}
 	}
 `

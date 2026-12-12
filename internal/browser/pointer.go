@@ -143,6 +143,13 @@ func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int) 
 	}
 	b := mouseButtons[button]
 	for c := int64(1); c <= int64(clicks); c++ {
+		if c > 1 {
+			if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
+				return err
+			}
+		}
+		// Release at once: a page that replaces the element between the press and the
+		// release gets no click event.
 		for _, ev := range []struct {
 			typ     input.DispatchMouseEventType
 			buttons int64
@@ -151,9 +158,6 @@ func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int) 
 				Type: ev.typ, Button: b.button, Buttons: ev.buttons, ClickCount: c, Modifiers: mods,
 			}); err != nil {
 				return fmt.Errorf("click on %s: %w", formatLocator(p.Locator), err)
-			}
-			if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
-				return err
 			}
 		}
 	}

@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+<body style="margin: 0; font: 16px sans-serif">
+<div style="height: 400px; background: #eef">Top of the frame</div>
+<iframe id="inner" srcdoc="<body style='margin:0'><div style='height:100px'></div><button style='margin-left:30px'>Pay</button><script>document.querySelector(&quot;button&quot;).onclick = () => { parent.parent.document.getElementById(&quot;out&quot;).textContent = &quot;paid&quot;; };</script></body>" style="width: 300px; height: 400px; border: 0"></iframe>
+<div style="height: 800px"></div>
+<script>
+	// The frame opens scrolled down, like an embedded checkout that keeps its position.
+	addEventListener("load", () => scrollTo(0, 300));
+</script>
+</body>
+</html>

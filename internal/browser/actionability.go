@@ -21,6 +21,8 @@ const actionTimeout = 5 * time.Second
 type actionChecks struct {
 	// enabled: the element is not disabled and not aria-disabled.
 	enabled bool
+	// editable: the element is not read-only.
+	editable bool
 	// pointer: the target point (at, or the center) is the same in two animation frames, and the
 	// element (or a descendant) receives a pointer event there.
 	pointer bool
@@ -42,8 +44,8 @@ func (e notReadyError) Is(target error) bool { return target == errNotReady }
 func (e notReadyError) Unwrap() error        { return e.error }
 
 // waitActionable resolves loc and retries until the element passes checks or actionTimeout
-// ends. Pointer checks scroll the element into view when it is outside the viewport. The caller
-// releases the element.
+// ends. Pointer checks scroll the element into view when it is outside the viewport, and to the
+// center when a fixed or sticky element covers it. The caller releases the element.
 func (s *Session) waitActionable(ctx context.Context, loc scene.Locator, checks actionChecks) (*Element, error) {
 	deadline := time.Now().Add(actionTimeout)
 	for {
@@ -75,7 +77,7 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 		ObjectID:            el.ObjectID,
 		FunctionDeclaration: jsCheckActionable,
 		Arguments: []*cdpruntime.CallArgument{
-			{Value: mustJSON(checks.enabled)}, {Value: mustJSON(checks.pointer)}, {Value: mustJSON(checks.at)},
+			{Value: mustJSON(checks.enabled)}, {Value: mustJSON(checks.editable)}, {Value: mustJSON(checks.pointer)}, {Value: mustJSON(checks.at)},
 		},
 		AwaitPromise:  &await,
 		ReturnByValue: &byValue,
@@ -134,9 +136,12 @@ func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionC
 // jsCheckActionable returns {reason} for the first failed check, or {rect, point} when the
 // element passes them all. The point is at pos, a scene.Position, or at the center. For an
 // element in a frame, the hit test runs at each frame level.
-const jsCheckActionable = `async function(wantEnabled, wantPointer, pos) {` + jsViewRect + `
+const jsCheckActionable = `async function(wantEnabled, wantEditable, wantPointer, pos) {` + jsViewRect + `
 	if (wantEnabled && (this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true')) {
 		return { reason: 'is disabled' };
+	}
+	if (wantEditable && (this.readOnly || this.getAttribute('aria-readonly') === 'true')) {
+		return { reason: 'is read-only' };
 	}
 	const offset = () => {
 		const b = this.getBoundingClientRect();
@@ -175,10 +180,24 @@ const jsCheckActionable = `async function(wantEnabled, wantPointer, pos) {` + js
 	let target = this, x = now.x, y = now.y;
 	for (;;) {
 		const root = target.getRootNode();
-		const hit = (root.elementFromPoint ? root : target.ownerDocument).elementFromPoint(x, y);
+		const at = root.elementFromPoint ? root : target.ownerDocument, hit = at.elementFromPoint(x, y);
 		if (!hit) return { reason: pos ? 'position is outside the viewport; scroll the page first' : 'is outside the viewport' };
 		const label = hit.closest('label');
 		if (hit !== target && !target.contains(hit) && !(label && label.control === target)) {
+			// A sticky header or a fixed bar stays in place when the page scrolls, so center
+			// the element for the next check. Do not scroll when the element moves with the
+			// bar, or when the bar covers the center too, such as a modal backdrop.
+			const pinned = (el) => {
+				for (let n = el; n; n = n.parentElement) {
+					const p = n.ownerDocument.defaultView.getComputedStyle(n).position;
+					if (p === 'fixed' || p === 'sticky') return n;
+				}
+				return null;
+			};
+			const bar = pinned(hit), win = target.ownerDocument.defaultView;
+			if (bar && !pinned(target) && !bar.contains(at.elementFromPoint(win.innerWidth / 2, win.innerHeight / 2))) {
+				this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+			}
 			return { reason: 'is covered by ' + name(hit) };
 		}
 		const f = target.ownerDocument.defaultView.frameElement;

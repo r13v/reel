@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+<title>Map</title>
+<style>
+	body { font: 16px sans-serif; margin: 20px; }
+	canvas { background: #f8f8f8; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="out">-</div>
+<canvas id="map" width="600" height="400"></canvas>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	// Like Leaflet: the view has a center offset and a zoom; markers are in world pixels.
+	const c = document.getElementById("map"), g = c.getContext("2d");
+	const markers = [{ name: "Cafe", x: 100, y: 80 }, { name: "Museum", x: 400, y: 300 }];
+	let ox = 0, oy = 0, zoom = 1, drag = null, moved = false;
+	const screen = (m) => ({ x: m.x * zoom + ox, y: m.y * zoom + oy });
+	function draw() {
+		g.clearRect(0, 0, c.width, c.height);
+		g.fillStyle = "#eee";
+		for (let x = 0; x < 12; x++) for (let y = 0; y < 8; y++) if ((x + y) % 2) g.fillRect(x * 50 * zoom + ox, y * 50 * zoom + oy, 50 * zoom, 50 * zoom);
+		g.fillStyle = "#c00";
+		for (const m of markers) { const p = screen(m); g.beginPath(); g.arc(p.x, p.y, 8, 0, 7); g.fill(); }
+	}
+	draw();
+	const status = () => "view " + Math.round(ox) + "," + Math.round(oy) + " x" + Math.round(zoom * 100) / 100;
+	c.addEventListener("pointerdown", (e) => { drag = [e.offsetX, e.offsetY, ox, oy]; moved = false; c.setPointerCapture(e.pointerId); });
+	c.addEventListener("pointermove", (e) => {
+		if (!drag) return;
+		const dx = e.offsetX - drag[0], dy = e.offsetY - drag[1];
+		if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+		ox = drag[2] + dx;
+		oy = drag[3] + dy;
+		draw();
+	});
+	c.addEventListener("pointerup", (e) => {
+		drag = null;
+		if (moved) return out(status());
+		const hit = markers.find((m) => { const p = screen(m); return Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 10; });
+		out(hit ? "marker " + hit.name : "miss");
+	});
+	// Zoom around the cursor: 100 px of wheel delta doubles or halves the zoom.
+	c.addEventListener("wheel", (e) => {
+		e.preventDefault();
+		const f = 2 ** (-e.deltaY / 100);
+		ox = e.offsetX - (e.offsetX - ox) * f;
+		oy = e.offsetY - (e.offsetY - oy) * f;
+		zoom *= f;
+		draw();
+		out(status());
+	}, { passive: false });
+</script>
+</body>
+</html>

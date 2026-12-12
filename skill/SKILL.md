@@ -143,8 +143,8 @@ Each action item must set **exactly one** operation:
   - `dblclick: <Locator>` (takes the same options as `click`)
   - `hover: <Locator>` or `hover: {<inline Locator>, position: {x: 40, y: 12}}`
   - `move: {x: 960, y: 540}` (viewport coordinates; to point at an element, use `hover`)
-  - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`. `clear: true` selects the current content and deletes it with `Backspace`, so React, Vue, and `contenteditable` elements see a real edit.
-  - `fill: {into: <Locator>, text: '{"query": "open"}'}` clears the field and inserts all of the text at once. Use it for long text, such as JSON or code.
+  - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`. `clear: true` selects the current content and deletes it with `Backspace`, so React, Vue, and `contenteditable` elements see a real edit. `type` fails on a range, date, time, datetime-local, color, month, or week input: use `fill`.
+  - `fill: {into: <Locator>, text: '{"query": "open"}'}` clears the field and inserts all of the text at once. Use it for long text, such as JSON or code. For a range, date, time, datetime-local, color, month, or week input, `fill` sets the value, such as `"70"` or `"2026-12-31"`, and fails if the input does not accept it.
   - `check: <Locator>` and `uncheck: <Locator>` set a checkbox, a radio button, or an element with `role` `checkbox`, `switch`, `radio`, `menuitemcheckbox`, or `menuitemradio`. The locator can also match a `<label>` of the control. When the control already has the state, `reel` does not click it. After the click, `reel` waits up to 2s for the new state and fails if the state does not change. `uncheck` fails on a radio button: check another option instead. When a click is necessary and the control is disabled, the action fails.
   - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
@@ -160,7 +160,8 @@ Each action item must set **exactly one** operation:
   Before an input action uses its element, `reel` waits up to 5s until all of these conditions are true:
   - The locator matches exactly one visible element, or `nth`, `first`, or `last` selects one.
   - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `fill`, `select`).
-  - The target point (the center, or `position`) does not move for two animation frames, and no other element covers that point (`click`, `dblclick`, `hover`, `type`, `fill`, `check`, `uncheck`, `select`, `drag.from`, and `wheel` with a locator). For `drag.to`, the element must only be visible. An animation that keeps the point in place, such as a pulse around the center, does not stop the action.
+  - The element is not read-only and not `aria-readonly="true"` (`fill`).
+  - The target point (the center, or `position`) does not move for two animation frames, and no other element covers that point (`click`, `dblclick`, `hover`, `type`, `fill`, `check`, `uncheck`, `select`, `drag.from`, and `wheel` with a locator). For `drag.to`, the element must only be visible. An animation that keeps the point in place, such as a pulse around the center, does not stop the action. When a fixed or sticky bar, such as a header, covers the point but not the center of the view, `reel` scrolls the element to the center. An element inside such a bar is not scrolled.
 
   If the time ends, the action fails with the last failed condition, for example `is covered by <div#backdrop>`. For longer loads, use `wait`.
 - **Waiting & Assertions**:

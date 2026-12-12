@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -59,7 +60,84 @@ func (s *Session) clearField(ctx context.Context, loc scene.Locator) error {
 	return nil
 }
 
+// jsPicker defines picker(el): el, or the control of label el, when it is an input that has a
+// picker in place of text, such as a range or a date; else null. A user cannot type into these
+// inputs, and a click on a range moves its thumb.
+const jsPicker = `const picker = (el) => {
+	const c = el.localName === 'label' && el.control ? el.control : el;
+	return c.localName === 'input' && ['color', 'date', 'datetime-local', 'month', 'range', 'time', 'week'].includes(c.type) ? c : null;
+};
+`
+
+// jsSetPickerValue sets the value of a picker input and sends input and change events. The
+// setter of the prototype passes the value trackers that React and Vue put on the element.
+// It returns {text: true} for other elements, {err} when the input cannot take the value,
+// and {} when it took the value or already had it.
+const jsSetPickerValue = `function(text) {` + jsPicker + `
+	const input = picker(this);
+	if (!input) return { text: true };
+	const v = text.trim(), prop = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+	// The browser keeps a value in a normal form, such as "#ff0000" for "#FF0000". An input
+	// with no limits gives that form, or "" when it cannot read the text.
+	let normal;
+	if (input.type === 'range') {
+		normal = v !== '' && isFinite(v) ? String(Number(v)) : '';
+	} else {
+		const probe = input.ownerDocument.createElement('input');
+		probe.type = input.type;
+		prop.set.call(probe, v);
+		normal = input.type === 'color' && !/^#[0-9a-f]{6}$/i.test(v) ? '' : prop.get.call(probe);
+	}
+	if (normal === '') return { err: 'cannot read "' + v + '" as a ' + input.type + ' value' };
+	const old = prop.get.call(input);
+	if (old === normal) return {};
+	prop.set.call(input, normal);
+	if (prop.get.call(input) !== normal) {
+		prop.set.call(input, old);
+		const defaults = input.type === 'range' ? { min: '0', max: '100', step: '1' } : {};
+		const limits = ['min', 'max', 'step'].map((a) => [a, input.getAttribute(a) || defaults[a]]).filter(([, x]) => x);
+		return { err: 'does not accept "' + v + '"' + (limits.length ? ' (' + limits.map(([a, x]) => a + ' ' + x).join(', ') + ')' : '') };
+	}
+	input.focus();
+	input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+	return {};
+}`
+
 func (s *Session) runFill(ctx context.Context, f scene.FillAction) error {
+	el, err := s.pointAt(ctx, f.Into, actionChecks{enabled: true, editable: true, pointer: true})
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	byValue := true
+	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		ObjectID:            el.ObjectID,
+		FunctionDeclaration: jsSetPickerValue,
+		Arguments:           []*cdpruntime.CallArgument{{Value: mustJSON(f.Text)}},
+		ReturnByValue:       &byValue,
+	})
+	s.Release(el)
+	if err == nil && res.ExceptionDetails != nil {
+		err = fmt.Errorf("%s", exceptionText(res.ExceptionDetails))
+	}
+	var out struct {
+		Text bool   `json:"text"`
+		Err  string `json:"err"`
+	}
+	if err == nil {
+		err = json.Unmarshal(res.Result.Value, &out)
+	}
+	if err == nil && out.Err != "" {
+		err = errors.New(out.Err)
+	}
+	if err != nil {
+		return fmt.Errorf("fill %s: %w", formatLocator(f.Into), err)
+	}
+	if !out.Text {
+		return sleepCtx(ctx, 180*time.Millisecond)
+	}
 	if err := s.click(ctx, scene.PointerAction{Locator: f.Into}, 1); err != nil {
 		return err
 	}

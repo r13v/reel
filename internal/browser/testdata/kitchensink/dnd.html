@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<head>
+<title>Drag and drop</title>
+<style>
+	body { font: 16px sans-serif; margin: 20px; }
+	#board { display: flex; gap: 20px; }
+	.column { width: 200px; min-height: 200px; padding: 8px; background: #eee; }
+	.card { margin: 6px 0; padding: 8px; background: #fff; border: 1px solid #999; user-select: none; touch-action: none; }
+	.card.dragging { position: fixed; pointer-events: none; opacity: 0.8; }
+	#split { display: flex; height: 120px; margin-top: 30px; width: 900px; border: 1px solid; }
+	#left { width: 300px; background: #def; }
+	#divider { width: 8px; cursor: col-resize; background: #888; }
+	#right { flex: 1; background: #fed; }
+</style>
+</head>
+<body>
+<div id="out">-</div>
+<div id="board">
+	<section class="column" aria-label="To do"><h3>To do</h3><div class="card">Write tests</div><div class="card">Fix bug</div></section>
+	<section class="column" aria-label="Doing"><h3>Doing</h3></section>
+	<section class="column" aria-label="Done"><h3>Done</h3></section>
+</div>
+<div id="split"><div id="left">Left</div><div id="divider" role="separator" aria-label="Resize"></div><div id="right">Right</div></div>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	// Like dnd-kit: pointer events with a 5 px activation distance, and the drop column
+	// comes from elementFromPoint under the moving card.
+	for (const card of document.querySelectorAll(".card")) {
+		card.addEventListener("pointerdown", (down) => {
+			card.setPointerCapture(down.pointerId);
+			const r = card.getBoundingClientRect();
+			let active = false;
+			const move = (e) => {
+				if (!active && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+				active = true;
+				card.classList.add("dragging");
+				card.style.width = r.width + "px";
+				card.style.left = r.left + e.clientX - down.clientX + "px";
+				card.style.top = r.top + e.clientY - down.clientY + "px";
+			};
+			const up = (e) => {
+				card.removeEventListener("pointermove", move);
+				card.removeEventListener("pointerup", up);
+				card.classList.remove("dragging");
+				card.style.left = card.style.top = card.style.width = "";
+				if (!active) return;
+				const col = document.elementFromPoint(e.clientX, e.clientY)?.closest(".column");
+				if (col) col.append(card);
+				out(card.textContent + " in " + (col ? col.getAttribute("aria-label") : "nowhere"));
+			};
+			card.addEventListener("pointermove", move);
+			card.addEventListener("pointerup", up);
+		});
+	}
+
+	const left = document.getElementById("left"), divider = document.getElementById("divider");
+	divider.addEventListener("mousedown", (down) => {
+		const w = left.offsetWidth;
+		const move = (e) => { left.style.width = w + e.clientX - down.clientX + "px"; };
+		const up = () => {
+			document.removeEventListener("mousemove", move);
+			document.removeEventListener("mouseup", up);
+			out("left " + left.offsetWidth);
+		};
+		document.addEventListener("mousemove", move);
+		document.addEventListener("mouseup", up);
+	});
+</script>
+</body>
+</html>
