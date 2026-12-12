@@ -43,8 +43,11 @@ Good things to put after `What to show:`:
 **Homebrew (macOS Apple Silicon):**
 
 ```bash
+brew trust r13v/apps    # once: Homebrew loads casks only from trusted third-party taps
 brew install --cask r13v/apps/reel
 ```
+
+Update with `reel update` or `brew upgrade --cask r13v/apps/reel`.
 
 **macOS & Linux (one-line installer):**
 
