@@ -35,7 +35,7 @@ var envPages = map[string]string{
 		<a href="/closer" target="_blank">Sign in</a>
 		<button onclick="out.textContent = 'opener'">Here</button>
 	</body></html>`,
-	"/closer": `<!doctype html><html><body><button onclick="window.close()">Done</button></body></html>`,
+	"/closer": `<!doctype html><html><body><button onclick="window.close()">Done</button><button onmousedown="window.close()">Quit</button></body></html>`,
 	"/ticker": `<!doctype html><html><body><div id="n">0</div>
 		<script>let n = 0; setInterval(() => { n++; document.getElementById("n").textContent = n; }, 50);</script>
 	</body></html>`,
@@ -262,6 +262,19 @@ func TestTabEdgeCases(t *testing.T) {
 	}
 	if late < 3 {
 		t.Fatalf("the beat with tab switches has %d frames after 0.3s, want at least 3", late)
+	}
+
+	// A popup closes itself on the press, before reel releases the button.
+	quit := &scene.Scene{URL: es.url + "/opener", Beats: []scene.Beat{{Do: []scene.Action{
+		{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Sign in"}}},
+		{Tab: &scene.TabAction{URL: "/closer"}},
+		click("Quit"),
+		{Tab: &scene.TabAction{Index: 1}},
+		click("Here"),
+		expectOut("opener"),
+	}}}}
+	if _, err := sess.RecordScene(ctx, quit, []time.Duration{time.Second}, t.TempDir()); err != nil {
+		t.Fatalf("popup that closes itself on a press: %v", err)
 	}
 
 	// With a clock, a tab named by index right after the click gets the clock too.

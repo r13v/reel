@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/input"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
 )
@@ -157,6 +158,9 @@ func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int) 
 			if err := s.mouse(callCtx, input.DispatchMouseEventParams{
 				Type: ev.typ, Button: b.button, Buttons: ev.buttons, ClickCount: c, Modifiers: mods,
 			}); err != nil {
+				if errors.Is(err, chromedp.ErrTargetDetached) {
+					return nil // The page closed its tab in reply to the click.
+				}
 				return fmt.Errorf("click on %s: %w", formatLocator(p.Locator), err)
 			}
 		}
@@ -313,6 +317,9 @@ func (s *Session) tap(ctx, callCtx context.Context, loc scene.Locator, taps int)
 	for range taps {
 		for _, typ := range []input.DispatchTouchEventType{input.DispatchTouchEventTypeTouchStart, input.DispatchTouchEventTypeTouchEnd} {
 			if err := s.touch(callCtx, typ); err != nil {
+				if errors.Is(err, chromedp.ErrTargetDetached) {
+					return nil // The page closed its tab in reply to the tap.
+				}
 				return fmt.Errorf("tap on %s: %w", formatLocator(loc), err)
 			}
 			if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
