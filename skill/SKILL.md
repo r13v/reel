@@ -11,7 +11,7 @@ Run `reel` for the command list and `reel config` for the config flags.
 - `--attach` connects to the user's running Chrome instance. Enable `chrome://inspect/#remote-debugging` once in Chrome, and keep the recorded tab active during `reel record --attach`.
 - Outputs in `<out>` (default `out/`):
   - `video.mp4` — 1920×1080 (or the device size, see "Device and Touch"), 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
-  - `video.srt` and `video.vtt` — separate subtitle tracks (not burned in)
+  - `video.srt` and `video.vtt` — separate subtitle tracks (not burned in), in short cues of at most two lines (42 characters, fewer for a portrait video) that break at sentence and clause ends
   - `transcript.md` — chaptered transcript with timestamps
   - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`
 
@@ -32,6 +32,7 @@ theme:                                     # optional #RRGGBB overrides (default
   accent: "#3b82f6"                        # highlights, callout border/dot, card accent, diff hunks
   background: "#09090b"                    # card/diff/callout/HUD surface
   text: "#f8fafc"                          # card/diff/callout/HUD foreground text
+hud: top                                   # key HUD place: top (default, clear of subtitles), top-left, top-right, bottom, bottom-left, bottom-right, or off
 include:
   - flows/login.yaml                       # merged before this file's hide, setup, beats
 hide:
@@ -139,14 +140,14 @@ Each action item must set **exactly one** operation:
   - `click: {<inline Locator>, position: {rx: 0.65, ry: 0.4}, button: right, modifiers: [Shift, Cmd]}`
     - `position` is a point in the element, from its top-left corner: `{x, y}` in screen pixels of the element box (after CSS transforms), or `{rx, ry}` as fractions of its width and height (0 ≤ value < 1). The default is the center. A point outside the viewport needs a `scroll` first. Use `rx`/`ry` on charts and sliders, so the scene still works when the element width changes.
     - `button`: `left` (default), `right`, or `middle`.
-    - `modifiers`: `Shift`, `Ctrl`, `Alt` (or `Option`), `Meta` (or `Cmd`). The keystroke HUD shows them during the click.
+    - `modifiers`: `Shift`, `Ctrl`, `Alt` (or `Option`), `Meta` (or `Cmd`). The keystroke HUD shows them during the click. Add `hud: false` next to `click` or `dblclick` to keep the HUD hidden for this click.
   - `dblclick: <Locator>` (takes the same options as `click`)
   - `hover: <Locator>` or `hover: {<inline Locator>, position: {x: 40, y: 12}}`
   - `move: {x: 960, y: 540}` (viewport coordinates; to point at an element, use `hover`)
   - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`. `clear: true` selects the current content and deletes it with `Backspace`, so React, Vue, and `contenteditable` elements see a real edit. `type` fails on a range, date, time, datetime-local, color, month, or week input: use `fill`.
   - `fill: {into: <Locator>, text: '{"query": "open"}'}` clears the field and inserts all of the text at once. Use it for long text, such as JSON or code. For a range, date, time, datetime-local, color, month, or week input, `fill` sets the value, such as `"70"` or `"2026-12-31"`, and fails if the input does not accept it.
   - `check: <Locator>` and `uncheck: <Locator>` set a checkbox, a radio button, or an element with `role` `checkbox`, `switch`, `radio`, `menuitemcheckbox`, or `menuitemradio`. The locator can also match a `<label>` of the control. `reel` clicks only when the state differs, then waits up to 2s for the new state. The action fails when the state does not change, when the control is disabled and needs a click, and on `uncheck` of a radio button (check another option instead).
-  - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux
+  - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux. Add `hud: false` next to `key` to keep the HUD hidden for this key
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
   - `drag: {from: <Locator>, to: <Locator>}` or `drag: {from: <Locator>, position: {rx: 0.5, ry: 0.5}, dx: -200, dy: 120}`
     - `reel` presses on `from` (at `position` or the center), moves to the center of `to` or by `dx`/`dy` pixels, and releases. A `to` outside the viewport scrolls into view after the drag starts. The `dx`/`dy` end point must be in the viewport.

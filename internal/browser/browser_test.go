@@ -265,10 +265,40 @@ func verifyExtraPageLocatorsAndActions(ctx context.Context, t *testing.T, sess *
 	}
 }
 
+// verifyKeyHUD checks that the last key shows the HUD at the default top center, and
+// that a key with hud: false does not show it.
+func verifyKeyHUD(ctx context.Context, t *testing.T, sess *Session) {
+	t.Helper()
+	callCtx, cancel := sess.bindContext(ctx)
+	defer cancel()
+	const state = `(() => { const h = document.getElementById("__hud"), r = h.getBoundingClientRect();
+		return h.classList.contains("show") + " " + r.top + " " + (r.left + r.right - innerWidth); })()`
+	got, err := chromedp.Run(callCtx, chromedp.Evaluate[string](state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "true 44 0" {
+		t.Fatalf("HUD after Escape = %q, want shown 44px from the top and centered", got)
+	}
+	if _, err := chromedp.Run(callCtx, chromedp.Evaluate[any](`document.getElementById("__hud").classList.remove("show")`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.RunAction(ctx, scene.Action{Key: "Escape", HUD: new(bool)}, ActionHooks{}); err != nil {
+		t.Fatalf("press Escape with hud: false failed: %v", err)
+	}
+	shown, err := chromedp.Run(callCtx, chromedp.Evaluate[bool](`document.getElementById("__hud").classList.contains("show")`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown {
+		t.Fatal("HUD shows for a key with hud: false")
+	}
+}
+
 func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	t.Helper()
 	// Escape reaches the page as a keystroke, and later mouse input does not wait for an input ack.
-	if err := sess.PressKey(ctx, "Escape"); err != nil {
+	if err := sess.PressKey(ctx, "Escape", true); err != nil {
 		t.Fatalf("press Escape failed: %v", err)
 	}
 	if err := sess.RunAction(ctx, scene.Action{Expect: &scene.ExpectAction{
@@ -276,6 +306,7 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	}}, ActionHooks{}); err != nil {
 		t.Fatalf("expect Escape key events failed: %v", err)
 	}
+	verifyKeyHUD(ctx, t, sess)
 	moveStart := time.Now()
 	if err := sess.MoveTo(ctx, 400, 300, 200*time.Millisecond); err != nil {
 		t.Fatalf("move after Escape failed: %v", err)

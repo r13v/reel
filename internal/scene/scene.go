@@ -70,6 +70,16 @@ func (t Theme) Merge(override Theme) Theme {
 	return out
 }
 
+// HUDOff turns the key HUD off for the whole scene.
+const HUDOff = "off"
+
+// DefaultHUD is the place of the key HUD when the scene does not set hud. It keeps the HUD
+// clear of the subtitles, which a player wraps across the whole width at the bottom.
+const DefaultHUD = "top"
+
+// HUDPositions are the places of the key HUD on the screen.
+var HUDPositions = []string{"top", "top-left", "top-right", "bottom", "bottom-left", "bottom-right"}
+
 // Scene is the top-level YAML specification for a reel walkthrough.
 type Scene struct {
 	Dir       string   `yaml:"-"`
@@ -77,6 +87,7 @@ type Scene struct {
 	URL       string   `yaml:"url,omitempty"`
 	Voice     Voice    `yaml:"voice,omitempty"`
 	Theme     Theme    `yaml:"theme,omitempty"`
+	HUD       string   `yaml:"hud,omitempty"` // one of HUDPositions or HUDOff; empty means DefaultHUD
 	Include   []string `yaml:"include,omitempty"`
 	Hide      []string `yaml:"hide,omitempty"`
 	Clock     *Clock   `yaml:"clock,omitempty"`
@@ -166,6 +177,7 @@ type Action struct {
 	Expect   *ExpectAction  `yaml:"expect,omitempty"`
 	Skip     []Action       `yaml:"skip,omitempty"`
 	JS       string         `yaml:"js,omitempty"`
+	HUD      *bool          `yaml:"hud,omitempty"` // false hides the key HUD for this key, click, or dblclick
 }
 
 // Locator identifies exactly one visible element on the page. A text value written as

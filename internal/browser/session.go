@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -31,7 +32,8 @@ type Options struct {
 	ProfileDir    string
 	HideSelectors []string
 	Theme         scene.Theme
-	Auth          *Auth // applied before the first navigation of a scene
+	HUD           string // one of scene.HUDPositions or scene.HUDOff; empty means scene.DefaultHUD
+	Auth          *Auth  // applied before the first navigation of a scene
 	// Viewport is the device of the scene. The zero value is scene.DesktopViewport.
 	Viewport scene.Viewport
 }
@@ -46,6 +48,7 @@ type Session struct {
 	baseURL       string
 	hideSelectors []string
 	theme         scene.Theme
+	hud           string
 	x             float64
 	y             float64
 	dragging      bool // the left button or the finger is held down by a drag
@@ -136,6 +139,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		watch:         &pageWatch{},
 		hideSelectors: append([]string(nil), opts.HideSelectors...),
 		theme:         scene.DefaultTheme().Merge(opts.Theme),
+		hud:           cmp.Or(opts.HUD, scene.DefaultHUD),
 		auth:          opts.Auth,
 		// The cursor starts right of and below the center of the viewport.
 		x: float64(vp.Width) * 1200 / 1920,
@@ -198,6 +202,7 @@ func (s *Session) overlayScript() (string, error) {
 	}
 	fmt.Fprintf(&script, "window.__demoTheme = %s;\n", themeRaw)
 	fmt.Fprintf(&script, "window.__demoTouch = %t;\n", s.screen.vp.HasTouch)
+	fmt.Fprintf(&script, "window.__demoHudPosition = %q;\n", s.hud)
 	script.WriteString(overlayJS)
 	return script.String(), nil
 }

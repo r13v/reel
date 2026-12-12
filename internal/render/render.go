@@ -125,11 +125,11 @@ func Render(ctx context.Context, inputs []BeatInput, opts Options) (*Result, err
 	}
 
 	srtPath := filepath.Join(opts.OutDir, "video.srt")
-	if err := WriteSRT(tl, srtPath); err != nil {
+	if err := WriteSRT(tl, vp, srtPath); err != nil {
 		return nil, fmt.Errorf("write SRT: %w", err)
 	}
 	vttPath := filepath.Join(opts.OutDir, "video.vtt")
-	if err := WriteVTT(tl, vttPath); err != nil {
+	if err := WriteVTT(tl, vp, vttPath); err != nil {
 		return nil, fmt.Errorf("write VTT: %w", err)
 	}
 	transcriptPath := filepath.Join(opts.OutDir, "transcript.md")

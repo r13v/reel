@@ -730,6 +730,40 @@ beats:
 `,
 			wantErr: "voice is required",
 		},
+		{
+			name: "unknown hud position",
+			yaml: `
+url: http://localhost:3000
+hud: middle
+beats:
+  - duration: 1s
+`,
+			wantErr: `hud: unknown position "middle"`,
+		},
+		{
+			name: "hud true on an action",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - duration: 1s
+    do:
+      - key: Enter
+        hud: true
+`,
+			wantErr: "hud must be false",
+		},
+		{
+			name: "hud on an action without a key HUD",
+			yaml: `
+url: http://localhost:3000
+beats:
+  - duration: 1s
+    do:
+      - goto: /
+        hud: false
+`,
+			wantErr: "hud applies to key, click, and dblclick, not goto",
+		},
 	}
 
 	for _, tc := range tests {
@@ -744,6 +778,26 @@ beats:
 				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestHUDOffAndStepOptOut(t *testing.T) {
+	sc, err := Load(writeTempFile(t, t.TempDir(), "scene.yaml", `
+url: http://localhost:3000
+hud: off
+beats:
+  - duration: 1s
+    do:
+      - key: Enter
+        hud: false
+      - click: {css: "#a", modifiers: [Shift]}
+        hud: false
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.HUD != HUDOff {
+		t.Fatalf("hud = %q, want %q", sc.HUD, HUDOff)
 	}
 }
 
