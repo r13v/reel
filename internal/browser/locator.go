@@ -15,28 +15,18 @@ import (
 	"github.com/chromedp/cdproto/dom"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
-
-type Rect struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
-}
 
 type Point struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
 
-func (r Rect) Center() (float64, float64) {
-	return r.X + r.W/2, r.Y + r.H/2
-}
-
 type Element struct {
 	ObjectID cdpruntime.RemoteObjectID
-	Rect     Rect
+	Rect     media.Rect
 	Point    Point
 	Tag      string
 	Desc     string
@@ -53,9 +43,9 @@ func (s *Session) Release(el *Element) {
 }
 
 type candidateMeta struct {
-	Rect Rect   `json:"rect"`
-	Tag  string `json:"tag"`
-	Desc string `json:"desc"`
+	Rect media.Rect `json:"rect"`
+	Tag  string     `json:"tag"`
+	Desc string     `json:"desc"`
 }
 
 type resolvedCandidate struct {
@@ -440,15 +430,15 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-func (s *Session) RefreshRect(el *Element) (Rect, error) {
+func (s *Session) RefreshRect(el *Element) (media.Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return viewRect(this); }`)
 }
 
-func (s *Session) ScreenRect(el *Element) (Rect, error) {
+func (s *Session) ScreenRect(el *Element) (media.Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return toScreen(viewRect(this)); }`)
 }
 
-func (s *Session) measure(el *Element, fn string) (Rect, error) {
+func (s *Session) measure(el *Element, fn string) (media.Rect, error) {
 	retByVal := true
 	res, err := call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            el.ObjectID,
@@ -456,14 +446,14 @@ func (s *Session) measure(el *Element, fn string) (Rect, error) {
 		ReturnByValue:       &retByVal,
 	})
 	if err != nil {
-		return Rect{}, fmt.Errorf("measure element rect: %w", err)
+		return media.Rect{}, fmt.Errorf("measure element rect: %w", err)
 	}
 	if res.ExceptionDetails != nil {
-		return Rect{}, fmt.Errorf("measure element rect: %s", res.ExceptionDetails.Text)
+		return media.Rect{}, fmt.Errorf("measure element rect: %s", res.ExceptionDetails.Text)
 	}
-	var rect Rect
+	var rect media.Rect
 	if err := json.Unmarshal(res.Result.Value, &rect); err != nil {
-		return Rect{}, err
+		return media.Rect{}, err
 	}
 	el.Rect = rect
 	return rect, nil

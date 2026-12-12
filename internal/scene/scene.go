@@ -288,6 +288,15 @@ type Zoom struct {
 	Scale   float64 `yaml:"scale,omitempty"`
 }
 
+const DefaultZoomScale = 1.6
+
+func (z Zoom) EffectiveScale() float64 {
+	if z.Scale == 0 {
+		return DefaultZoomScale
+	}
+	return z.Scale
+}
+
 type Callout struct {
 	Text     string   `yaml:"text"`
 	Target   *Locator `yaml:"target,omitempty"`

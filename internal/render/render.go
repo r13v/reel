@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/r13v/reel/internal/browser"
 	"github.com/r13v/reel/internal/ff"
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -268,7 +268,7 @@ func buildBeatFilterGraph(in BeatInput, frames int64, durSec float64, vp scene.V
 	}
 
 	if in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil {
-		filters = append(filters, zoomFilter(curLabel, "vzoom", frames, overlayStartSec, in.Beat.Camera.Zoom.Scale, *in.Capture.ZoomRect, vp))
+		filters = append(filters, zoomFilter(curLabel, "vzoom", frames, overlayStartSec, in.Beat.Camera.Zoom.EffectiveScale(), *in.Capture.ZoomRect, vp))
 		curLabel = "vzoom"
 	}
 
@@ -289,10 +289,7 @@ func overlayFilter(baseLabel string, inputIdx int, outLabel string, startSec flo
 	return fmt.Sprintf("[%s][%d:v]overlay=0:0:shortest=1[%s]", baseLabel, inputIdx, outLabel)
 }
 
-func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale float64, target browser.Rect, vp scene.Viewport) string {
-	if scale <= 1.0 {
-		scale = 1.6
-	}
+func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale float64, target media.Rect, vp scene.Viewport) string {
 	totalFrames := max(int(frames), 2)
 	startFrame := 0
 	if overlayStartSec > 0 {
@@ -354,7 +351,7 @@ func buildLoudnormFilter(ctx context.Context, rawAudioPath string) (string, erro
 	), nil
 }
 
-func writeFrameConcatList(path string, frames []browser.Frame, totalDurSec float64) error {
+func writeFrameConcatList(path string, frames []media.Frame, totalDurSec float64) error {
 	var b strings.Builder
 	for i, f := range frames {
 		abs, err := filepath.Abs(f.Path)
@@ -400,7 +397,7 @@ func hashBeatVideoInput(in BeatInput, frames int64, theme scene.Theme, vp scene.
 
 	if in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil {
 		fmt.Fprintf(h, "zoom:%.4f|%.2f,%.2f,%.2f,%.2f\n",
-			in.Beat.Camera.Zoom.Scale,
+			in.Beat.Camera.Zoom.EffectiveScale(),
 			in.Capture.ZoomRect.X, in.Capture.ZoomRect.Y, in.Capture.ZoomRect.W, in.Capture.ZoomRect.H)
 	}
 

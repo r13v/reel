@@ -15,6 +15,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -178,12 +179,12 @@ type cameraOverlayView struct {
 	Theme          themeCSS
 }
 
-func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect, theme scene.Theme, outPath string) error {
+func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *media.Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
 		return err
 	}
-	rectCSS := func(r *Rect) template.CSS {
+	rectCSS := func(r *media.Rect) template.CSS {
 		if r == nil {
 			return ""
 		}
@@ -207,7 +208,7 @@ type calloutOverlayView struct {
 	Theme themeCSS
 }
 
-func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *Rect, theme scene.Theme, outPath string) error {
+func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *media.Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
 		return err
@@ -225,7 +226,7 @@ func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callou
 	return s.renderHTML(ctx, buf.String(), outPath, true)
 }
 
-func (s *Session) padRect(r *Rect, pad float64) *Rect {
+func (s *Session) padRect(r *media.Rect, pad float64) *media.Rect {
 	if r == nil {
 		return nil
 	}
@@ -233,10 +234,10 @@ func (s *Session) padRect(r *Rect, pad float64) *Rect {
 	y := max(0.0, r.Y-pad)
 	w := min(float64(s.screen.vp.Width)-x, r.W+2*pad)
 	h := min(float64(s.screen.vp.Height)-y, r.H+2*pad)
-	return &Rect{X: x, Y: y, W: w, H: h}
+	return &media.Rect{X: x, Y: y, W: w, H: h}
 }
 
-func computeCalloutPosition(target *Rect, pos string, vw, vh float64) string {
+func computeCalloutPosition(target *media.Rect, pos string, vw, vh float64) string {
 	pw := min(420, vw-112)
 	m := min(60, (vw-pw)/2)
 	half := min(260, vw/2)

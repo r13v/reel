@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/r13v/reel/internal/browser"
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -17,7 +17,7 @@ type BeatInput struct {
 	Beat               scene.Beat
 	AudioPath          string
 	AudioDuration      time.Duration
-	Capture            browser.BeatCapture
+	Capture            media.BeatCapture
 	SlidePath          string
 	CameraOverlayPath  string
 	CalloutOverlayPath string

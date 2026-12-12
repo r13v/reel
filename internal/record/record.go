@@ -13,6 +13,7 @@ import (
 
 	"github.com/r13v/reel/internal/browser"
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/render"
 	"github.com/r13v/reel/internal/review"
 	"github.com/r13v/reel/internal/scene"
@@ -276,7 +277,7 @@ func (r *run) renderOverlays(ctx context.Context, sess *browser.Session, inputs 
 			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_callout.png", i))
 			target := c.CalloutRect
 			if target != nil && b.Camera != nil && b.Camera.Zoom != nil && c.ZoomRect != nil {
-				zoomed := transformRectForZoom(*target, *c.ZoomRect, b.Camera.Zoom.Scale, r.vp)
+				zoomed := transformRectForZoom(*target, *c.ZoomRect, b.Camera.Zoom.EffectiveScale(), r.vp)
 				target = &zoomed
 			}
 			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, target, r.theme, p); err != nil {
@@ -288,10 +289,7 @@ func (r *run) renderOverlays(ctx context.Context, sess *browser.Session, inputs 
 	return nil
 }
 
-func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp scene.Viewport) browser.Rect {
-	if scale <= 1.0 {
-		scale = 1.6
-	}
+func transformRectForZoom(target, zoomTarget media.Rect, scale float64, vp scene.Viewport) media.Rect {
 	w := float64(vp.Width)
 	h := float64(vp.Height)
 	cropW := w / scale
@@ -299,7 +297,7 @@ func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp sce
 	cx, cy := zoomTarget.Center()
 	cropX := min(max(cx-cropW/2, 0), w-cropW)
 	cropY := min(max(cy-cropH/2, 0), h-cropH)
-	return browser.Rect{
+	return media.Rect{
 		X: (target.X - cropX) * scale,
 		Y: (target.Y - cropY) * scale,
 		W: target.W * scale,

@@ -18,6 +18,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -452,7 +453,7 @@ func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Ses
 	assert1080pPNG(t, addedDiffPath)
 
 	overlayPath := filepath.Join(t.TempDir(), "overlay.png")
-	if err := sess.RenderCameraOverlay(ctx, nil, &Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
+	if err := sess.RenderCameraOverlay(ctx, nil, &media.Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
 		t.Fatalf("RenderCameraOverlay failed: %v", err)
 	}
 	assert1080pPNG(t, overlayPath)
@@ -570,7 +571,7 @@ func TestCalloutInNarrowViewport(t *testing.T) {
 	pill := vw - 112
 	leftRe := regexp.MustCompile(`left: (-?\d+)px`)
 	for _, pos := range []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"} {
-		for _, target := range []*Rect{{X: 4, Y: 300, W: 60, H: 30}, {X: 330, Y: 300, W: 60, H: 30}} {
+		for _, target := range []*media.Rect{{X: 4, Y: 300, W: 60, H: 30}, {X: 330, Y: 300, W: 60, H: 30}} {
 			css := computeCalloutPosition(target, pos, vw, vh)
 			m := leftRe.FindStringSubmatch(css)
 			if m == nil {

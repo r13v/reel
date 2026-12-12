@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -307,8 +308,8 @@ func TestKitchenSinkBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sess.Release(el)
-		want := Rect{X: 400 + 4 + 30, Y: 150 + 4 + 400 - 300 + 100, W: el.Rect.W, H: el.Rect.H}
-		for name, got := range map[string]*Rect{"zoom": caps[0].ZoomRect, "callout": caps[0].CalloutRect} {
+		want := media.Rect{X: 400 + 4 + 30, Y: 150 + 4 + 400 - 300 + 100, W: el.Rect.W, H: el.Rect.H}
+		for name, got := range map[string]*media.Rect{"zoom": caps[0].ZoomRect, "callout": caps[0].CalloutRect} {
 			if got == nil || *got != want {
 				t.Errorf("%s rect = %+v, want %+v", name, got, want)
 			}

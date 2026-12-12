@@ -14,31 +14,14 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
-
-type Frame struct {
-	Path      string
-	Timestamp float64
-}
-
-type BeatCapture struct {
-	Index          int
-	IsSlide        bool
-	TargetDuration time.Duration
-	ActualDuration time.Duration
-	ActionsDoneAt  time.Duration
-	Frames         []Frame
-	ZoomRect       *Rect
-	HighlightRect  *Rect
-	DimRect        *Rect
-	CalloutRect    *Rect
-}
 
 type screencastRecorder struct {
 	sess                     *Session
 	framesDir                string
-	results                  []BeatCapture
+	results                  []media.BeatCapture
 	mu                       sync.Mutex
 	writeWG                  sync.WaitGroup
 	writeErr                 error
@@ -54,7 +37,7 @@ type screencastRecorder struct {
 	evDone                   chan struct{}
 }
 
-func startScreencastRecorder(ctx context.Context, sess *Session, framesDir string, results []BeatCapture) (*screencastRecorder, error) {
+func startScreencastRecorder(ctx context.Context, sess *Session, framesDir string, results []media.BeatCapture) (*screencastRecorder, error) {
 	rec := &screencastRecorder{
 		sess:       sess,
 		framesDir:  framesDir,
@@ -157,7 +140,7 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		r.frameSeq++
 		filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
 		data := append([]byte(nil), f.Data...)
-		r.results[bi].Frames = append(r.results[bi].Frames, Frame{
+		r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
 			Path:      filePath,
 			Timestamp: rel.Seconds(),
 		})
@@ -187,7 +170,7 @@ func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error
 	r.mu.Lock()
 	r.frameSeq++
 	filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
-	r.results[bi].Frames = append(r.results[bi].Frames, Frame{
+	r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
 		Path:      filePath,
 		Timestamp: rel.Seconds(),
 	})
@@ -290,7 +273,7 @@ func (r *screencastRecorder) recordBeat(ctx context.Context, i int, beat scene.B
 	return nil
 }
 
-func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDurations []time.Duration, framesDir string) ([]BeatCapture, error) {
+func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDurations []time.Duration, framesDir string) ([]media.BeatCapture, error) {
 	if len(beatDurations) != len(sc.Beats) {
 		return nil, fmt.Errorf("beatDurations length %d != beats length %d", len(beatDurations), len(sc.Beats))
 	}
@@ -302,9 +285,9 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 		return nil, err
 	}
 
-	results := make([]BeatCapture, len(sc.Beats))
+	results := make([]media.BeatCapture, len(sc.Beats))
 	for i, d := range beatDurations {
-		results[i] = BeatCapture{
+		results[i] = media.BeatCapture{
 			Index:          i,
 			IsSlide:        sc.Beats[i].IsSlide(),
 			TargetDuration: d,
@@ -333,8 +316,8 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 	return results, nil
 }
 
-func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *BeatCapture) error {
-	measure := func(loc scene.Locator) (*Rect, error) {
+func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *media.BeatCapture) error {
+	measure := func(loc scene.Locator) (*media.Rect, error) {
 		el, err := s.waitActionable(ctx, loc, actionChecks{})
 		if err != nil {
 			return nil, err
@@ -393,7 +376,7 @@ func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func
 				return fmt.Errorf("beat[%d].do[%d]: %w", i, j, err)
 			}
 		}
-		if err := s.captureBeatRects(ctx, beat, &BeatCapture{}); err != nil {
+		if err := s.captureBeatRects(ctx, beat, &media.BeatCapture{}); err != nil {
 			return fmt.Errorf("beat[%d]: %w", i, err)
 		}
 		hold := 500 * time.Millisecond

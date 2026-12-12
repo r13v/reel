@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/r13v/reel/internal/browser"
 	"github.com/r13v/reel/internal/ff"
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 	"github.com/r13v/reel/internal/tts"
 )
@@ -70,13 +70,13 @@ func TestTimelineAndTextOutputs(t *testing.T) {
 			Index:         1,
 			Beat:          scene.Beat{Say: "First spoken beat.", Chapter: "Before"},
 			AudioDuration: 1800 * time.Millisecond,
-			Capture:       browser.BeatCapture{ActualDuration: 2000 * time.Millisecond},
+			Capture:       media.BeatCapture{ActualDuration: 2000 * time.Millisecond},
 		},
 		{
 			Index:         2,
 			Beat:          scene.Beat{Say: "Second spoken beat."},
 			AudioDuration: 1500 * time.Millisecond,
-			Capture:       browser.BeatCapture{ActualDuration: 1400 * time.Millisecond},
+			Capture:       media.BeatCapture{ActualDuration: 1400 * time.Millisecond},
 		},
 	}
 
@@ -134,7 +134,7 @@ func TestFrameQuantizationAndMultilineSubtitles(t *testing.T) {
 				Say: "Line one.\n\nLine two.",
 			},
 			AudioDuration: 1005 * time.Millisecond,
-			Capture:       browser.BeatCapture{ActualDuration: 1005 * time.Millisecond},
+			Capture:       media.BeatCapture{ActualDuration: 1005 * time.Millisecond},
 		}
 	}
 	tl, err := BuildTimeline(inputs)
@@ -212,14 +212,14 @@ func TestRenderPipelineWithZoomOverlayChaptersAndCache(t *testing.T) {
 			Beat:          scene.Beat{Say: "Filter to open tasks.", Chapter: "Filter", Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#count"}, Scale: 1.6}}},
 			AudioPath:     wavPath,
 			AudioDuration: audioDur,
-			Capture: browser.BeatCapture{
+			Capture: media.BeatCapture{
 				Index:          1,
 				ActualDuration: audioDur,
-				Frames: []browser.Frame{
+				Frames: []media.Frame{
 					{Path: frame1, Timestamp: 0},
 					{Path: frame2, Timestamp: 0.4},
 				},
-				ZoomRect: &browser.Rect{X: 300, Y: 700, W: 220, H: 40},
+				ZoomRect: &media.Rect{X: 300, Y: 700, W: 220, H: 40},
 			},
 			CameraOverlayPath: overlayPNG,
 		},
@@ -319,10 +319,10 @@ func TestRenderPhoneVideo(t *testing.T) {
 		{
 			Index: 1,
 			Beat:  scene.Beat{Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#sq"}, Scale: 2}}, Duration: &scene.Duration{Duration: time.Second}},
-			Capture: browser.BeatCapture{
+			Capture: media.BeatCapture{
 				Index: 1, ActualDuration: time.Second,
-				Frames:   []browser.Frame{{Path: frame, Timestamp: 0}},
-				ZoomRect: &browser.Rect{X: 100, Y: 100, W: 100, H: 100},
+				Frames:   []media.Frame{{Path: frame, Timestamp: 0}},
+				ZoomRect: &media.Rect{X: 100, Y: 100, W: 100, H: 100},
 			},
 		},
 	}

@@ -10,6 +10,7 @@ import (
 
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -72,9 +73,9 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 		err = errors.New(res.ExceptionDetails.Text)
 	}
 	var out struct {
-		Reason string `json:"reason"`
-		Rect   Rect   `json:"rect"`
-		Point  Point  `json:"point"`
+		Reason string     `json:"reason"`
+		Rect   media.Rect `json:"rect"`
+		Point  Point      `json:"point"`
 	}
 	if err == nil {
 		err = json.Unmarshal(res.Result.Value, &out)

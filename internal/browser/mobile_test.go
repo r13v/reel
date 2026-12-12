@@ -19,6 +19,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -113,7 +114,7 @@ func TestPhoneScene(t *testing.T) {
 		if len(c.Frames) < 2 {
 			t.Fatalf("beat %d: %d frames", i, len(c.Frames))
 		}
-		for _, f := range []Frame{c.Frames[0], c.Frames[len(c.Frames)-1]} {
+		for _, f := range []media.Frame{c.Frames[0], c.Frames[len(c.Frames)-1]} {
 			assertFrameCovers(t, f.Path, 1179, 1977)
 		}
 	}
@@ -126,7 +127,7 @@ func TestPhoneScene(t *testing.T) {
 			t.Fatalf("wide page: %v", err)
 		}
 	}
-	var rects BeatCapture
+	var rects media.BeatCapture
 	if err := sess.captureBeatRects(ctx, scene.Beat{Callout: &scene.Callout{Text: "x", Target: &scene.Locator{CSS: "#far"}}}, &rects); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestPhoneScene(t *testing.T) {
 	}
 	assertImageSize(t, card, 1179, 1977)
 	callout := filepath.Join(dir, "callout.png")
-	if err := sess.RenderCalloutOverlay(ctx, scene.Callout{Text: "Tap to save"}, &Rect{X: 300, Y: 100, W: 80, H: 40}, scene.DefaultTheme(), callout); err != nil {
+	if err := sess.RenderCalloutOverlay(ctx, scene.Callout{Text: "Tap to save"}, &media.Rect{X: 300, Y: 100, W: 80, H: 40}, scene.DefaultTheme(), callout); err != nil {
 		t.Fatal(err)
 	}
 	assertImageSize(t, callout, 1179, 1977)
@@ -251,7 +252,7 @@ func TestScaledFrame(t *testing.T) {
 		r := &screencastRecorder{
 			sess:      &Session{screen: newScreen(scene.Viewport{Width: 320, Height: 640, DeviceScaleFactor: 1}, 1)},
 			framesDir: t.TempDir(),
-			results:   make([]BeatCapture, 1),
+			results:   make([]media.BeatCapture, 1),
 			evDone:    make(chan struct{}),
 		}
 		ctx, cancel := context.WithCancel(context.Background())
