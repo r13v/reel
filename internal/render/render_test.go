@@ -289,3 +289,78 @@ func writeToneWAV(t *testing.T, path string, dur time.Duration) time.Duration {
 	}
 	return pcm.Duration()
 }
+
+// TestRenderPhoneVideo renders the odd-sized frames of a phone at deviceScaleFactor 3 to an
+// even-sized video, and zooms to a target given in CSS pixels of the page.
+func TestRenderPhoneVideo(t *testing.T) {
+	dir := t.TempDir()
+	vp := scene.Viewport{Width: 393, Height: 659, DeviceScaleFactor: 3, IsMobile: true, HasTouch: true}
+
+	// A red square at CSS (100, 100)-(200, 200) of the page is at (300, 300)-(600, 600) of the frame.
+	img := image.NewRGBA(image.Rect(0, 0, 1179, 1977))
+	for y := range 1977 {
+		for x := range 1179 {
+			c := color.RGBA{255, 255, 255, 255}
+			if x >= 300 && x < 600 && y >= 300 && y < 600 {
+				c = color.RGBA{230, 20, 20, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	frame := filepath.Join(dir, "f.jpg")
+	f, err := os.Create(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(f, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	slide := filepath.Join(dir, "slide.png")
+	writeSolidPNG(t, slide, 1179, 1977, color.RGBA{18, 32, 28, 255})
+
+	inputs := []BeatInput{
+		{Index: 0, Beat: scene.Beat{Card: &scene.Card{Kind: "title", Title: "Phone"}, Duration: &scene.Duration{Duration: 500 * time.Millisecond}}, SlidePath: slide},
+		{
+			Index: 1,
+			Beat:  scene.Beat{Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#sq"}, Scale: 2}}, Duration: &scene.Duration{Duration: time.Second}},
+			Capture: browser.BeatCapture{
+				Index: 1, ActualDuration: time.Second,
+				Frames:   []browser.Frame{{Path: frame, Timestamp: 0}},
+				ZoomRect: &browser.Rect{X: 100, Y: 100, W: 100, H: 100},
+			},
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res, err := Render(ctx, inputs, Options{OutDir: filepath.Join(dir, "out"), CacheDir: filepath.Join(dir, "cache"), Viewport: vp})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	info, err := ff.Probe(res.VideoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Video == nil || info.Video.Width != 1178 || info.Video.Height != 1976 {
+		t.Fatalf("video track %+v, want 1178x1976", info.Video)
+	}
+
+	// In the middle of the beat the zoom holds, and the center of the video shows the square.
+	still := filepath.Join(dir, "still.png")
+	if _, err := ff.Run(ctx, "-y", "-loglevel", "error", "-ss", "1.0", "-i", res.VideoPath, "-frames:v", "1", still); err != nil {
+		t.Fatal(err)
+	}
+	sf, err := os.Open(still)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sf.Close()
+	simg, err := png.Decode(sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, _, _ := simg.At(589, 988).RGBA()
+	if r>>8 < 180 || g>>8 > 90 {
+		t.Fatalf("center of the zoomed video is rgb(%d, %d, ...), want the red square", r>>8, g>>8)
+	}
+}

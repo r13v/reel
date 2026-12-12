@@ -58,6 +58,9 @@ func Load(path string) (*Scene, error) {
 		if err := mergeOnce(&s.Auth, inc.Auth, "auth"); err != nil {
 			return nil, err
 		}
+		if err := mergeEmulation(&s.Emulation, inc.Emulation); err != nil {
+			return nil, err
+		}
 		s.Theme = inc.Theme.Merge(s.Theme)
 		s.Hide = append(inc.Hide, s.Hide...)
 		s.Setup = append(inc.Setup, s.Setup...)
@@ -128,6 +131,9 @@ func (f *includeFile) merge(inc includeFile) error {
 		return err
 	}
 	if err := mergeOnce(&f.Auth, inc.Auth, "auth"); err != nil {
+		return err
+	}
+	if err := mergeEmulation(&f.Emulation, inc.Emulation); err != nil {
 		return err
 	}
 	f.Theme = f.Theme.Merge(inc.Theme)

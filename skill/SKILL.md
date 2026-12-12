@@ -1,6 +1,6 @@
 # reel — Agent Guide for Recording Walkthrough Videos
 
-`reel` records narrated 1080p60 MP4 walkthrough videos from a single declarative YAML scene file using installed Google Chrome or Chromium (144+) and an embedded ffmpeg binary.
+`reel` records narrated 60fps MP4 walkthrough videos (1920×1080, or the size of an emulated phone or tablet) from a single declarative YAML scene file using installed Google Chrome or Chromium (144+) and an embedded ffmpeg binary.
 
 ## Running reel
 
@@ -10,7 +10,7 @@ Run `reel` for the command list and `reel config` for the config flags.
 - By default, `reel` uses the persistent Chrome profile at `~/.reel/chrome` so login cookies carry over from `reel browser` to `reel record`. Only one Chrome process may use that profile at a time. `reel` turns off the Chrome password manager in that profile, because its dialogs, such as "Change your password" after a login with a leaked test password, do not show in the video but take the next click. With `--attach`, turn off "Warn you if passwords are exposed" in the Chrome settings yourself.
 - `--attach` connects to the user's running Chrome instance. Enable `chrome://inspect/#remote-debugging` once in Chrome, and keep the recorded tab active during `reel record --attach`.
 - Outputs in `<out>` (default `out/`):
-  - `video.mp4` — 1920×1080, 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
+  - `video.mp4` — 1920×1080 (or the device size, see "Device and Touch"), 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
   - `video.srt` and `video.vtt` — separate subtitle tracks (not burned in)
   - `transcript.md` — chaptered transcript with timestamps
   - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`
@@ -36,6 +36,7 @@ include:
   - flows/login.yaml                       # merged before this file's hide, setup, beats
 hide:
   - ".dev-toolbar"                         # CSS selectors hidden during capture
+# device: iPhone 15                        # optional Playwright device, see "Device and Touch"
 clock: {start: "2026-06-01T10:00:00Z"}   # optional page clock, see "Clock and Auth"
 auth:                                      # optional, see "Clock and Auth"
   headers: {Authorization: "Bearer ${DEMO_TOKEN}"}
@@ -72,7 +73,7 @@ beats:
 
 ### `include` Files
 
-Included YAML files may contain only `theme`, `include`, `hide`, `clock`, `auth`, `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, and only one file can set `auth`. `reel` merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+Included YAML files may contain only `theme`, `include`, `hide`, `clock`, `auth`, the device fields (`device`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent`), `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, only one file can set `auth`, and only one file can set the device fields. `reel` merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
 
 ### Theme Customization
 
@@ -84,6 +85,18 @@ Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#0
 - `auth` sets the login state before the first load of the scene `url`:
   - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. Requests to other origins do not get them. The scene `url` must use `http` or `https`. A value can contain `${VAR}`. `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. If `VAR` is not set or is empty, the scene fails before Chrome starts. A header can send any of these variables to the origin, so run only scenes that you trust. `reel` does not print the header values. With `--attach`, the other tabs of that Chrome also get the headers on requests to the origin while `reel` runs.
   - `storageState` is a Playwright storage state file (`cookies` and `origins[].localStorage`). `reel` sets the cookies and the localStorage before the first load. Chrome keeps the cookies in its profile after the run: in `~/.reel/chrome`, or with `--attach`, in the profile of that Chrome. Do not commit the storage state file.
+
+### Device and Touch
+
+The device fields have the names and the meaning of the Playwright context options. Without them, the page is 1920×1080 with a mouse.
+
+- `device: <name>` takes a device from the Playwright device list, such as `iPhone 15`, `iPhone 15 Pro Max`, `Pixel 7`, `Galaxy S9+`, `iPad Pro 11`, `iPad Mini`, `Desktop Chrome`, or a `<name> landscape` variant. The name must match exactly.
+- `viewport: {width, height}`, `deviceScaleFactor`, `isMobile`, `hasTouch`, and `userAgent` override the device, or set a device without `device`. `viewport` is the page area in CSS pixels, without the browser bars. `deviceScaleFactor` is from 1 to 5. `isMobile` uses the `<meta name="viewport">` of the page.
+- The video is `viewport` × `deviceScaleFactor` pixels, rounded down to even numbers. For example, `iPhone 15` (393×659 at 3) gives a 1178×1976 video. Use `deviceScaleFactor: 2` for a smaller file.
+- Cards and diff slides keep their 1920×1080 layout scaled to the short side of the video, so a portrait video gets a narrow card. Callouts and zoom use the CSS pixels of the page.
+- With `hasTouch: true`, `click` is a tap, `dblclick` is a double tap, and `drag` is a swipe of one finger (`touchstart`, `touchmove`, `touchend`). Chrome also sends the mouse events and the `click` of a tap. The video shows a dot where the finger is down, and no cursor. `hover`, `move`, `wheel`, and the `button` and `modifiers` of a click fail validation, because a touch screen has no mouse. Use `scroll` to scroll.
+- A tab that the page opens loads again when `reel` switches to it, so that it gets the device. This also occurs without a device in a visible Chrome window on a HiDPI screen (`preview`, `--attach`). A tab opened by a form POST sends the POST again.
+- A visible Chrome window must fit the screen: with `--attach`, a large device, or the 1920×1080 desktop on a screen smaller than that, fails the recording. Record without `--attach`, or use a smaller `deviceScaleFactor`.
 
 ### Locators
 

@@ -482,6 +482,26 @@ beats:
 			wantErr: "clock.advance must be positive",
 		},
 		{
+			name:    "unknown device",
+			yaml:    "url: http://localhost:3000\ndevice: iPhone 99\nbeats:\n  - duration: 1s\n",
+			wantErr: `unknown device "iPhone 99"; use a Playwright device name, such as "iPhone 11"`,
+		},
+		{
+			name:    "video larger than 8192 pixels",
+			yaml:    "url: http://localhost:3000\nviewport: {width: 3840, height: 2160}\ndeviceScaleFactor: 3\nbeats:\n  - duration: 1s\n",
+			wantErr: "viewport x deviceScaleFactor is 11520x6480",
+		},
+		{
+			name:    "hover on a touch screen",
+			yaml:    "url: http://localhost:3000\ndevice: Pixel 7\nbeats:\n  - do:\n      - skip:\n          - hover: {css: a}\n",
+			wantErr: "beats[0].do[0].skip[0]: hover, move, and wheel need a mouse",
+		},
+		{
+			name:    "click button on a touch screen",
+			yaml:    "url: http://localhost:3000\nviewport: {width: 800, height: 600}\nhasTouch: true\nsetup:\n  - click: {css: a, button: right}\nbeats:\n  - duration: 1s\n",
+			wantErr: "setup[0]: a tap has no button or modifiers",
+		},
+		{
 			name: "position with both pairs",
 			yaml: `
 url: http://localhost:3000
@@ -778,5 +798,66 @@ beats:
 `)
 	if _, err := Load(badPath); err == nil || !strings.Contains(err.Error(), "theme.background") {
 		t.Fatalf("expected theme.background validation error, got %v", err)
+	}
+}
+
+func loadViewport(t *testing.T, dir, yaml string) Viewport {
+	t.Helper()
+	sc, err := Load(writeTempFile(t, dir, "s.yaml", yaml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := sc.Viewport()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestDeviceViewport(t *testing.T) {
+	dir := t.TempDir()
+
+	if v := loadViewport(t, dir, "url: http://localhost:3000\nbeats:\n  - duration: 1s\n"); v != DesktopViewport {
+		t.Fatalf("no device: %+v, want %+v", v, DesktopViewport)
+	}
+
+	v := loadViewport(t, dir, "url: http://localhost:3000\ndevice: iPhone 15\nbeats:\n  - duration: 1s\n")
+	if v.Width != 393 || v.Height != 659 || v.DeviceScaleFactor != 3 || !v.IsMobile || !v.HasTouch || !strings.Contains(v.UserAgent, "iPhone") {
+		t.Fatalf("iPhone 15: %+v", v)
+	}
+	if w, h := v.VideoSize(); w != 1178 || h != 1976 {
+		t.Fatalf("iPhone 15 video size %dx%d, want 1178x1976", w, h)
+	}
+
+	writeTempFile(t, dir, "phone.yaml", "device: Pixel 7\n")
+	v = loadViewport(t, dir, `
+url: http://localhost:3000
+include: [phone.yaml]
+beats:
+  - duration: 1s
+`)
+	if v.Width != 412 || v.DeviceScaleFactor != 2.625 || !v.HasTouch {
+		t.Fatalf("device from include: %+v", v)
+	}
+	if _, err := Load(writeTempFile(t, dir, "dup.yaml", "url: http://localhost:3000\ninclude: [phone.yaml]\ndeviceScaleFactor: 2\nbeats:\n  - duration: 1s\n")); err == nil ||
+		!strings.Contains(err.Error(), "set in more than one file") {
+		t.Fatalf("expected duplicate device error, got: %v", err)
+	}
+}
+
+func TestDeviceOverrides(t *testing.T) {
+	v := loadViewport(t, t.TempDir(), `
+url: http://localhost:3000
+device: iPhone 15
+viewport: {width: 430, height: 932}
+deviceScaleFactor: 2
+hasTouch: false
+userAgent: custom
+beats:
+  - do:
+      - hover: {css: a}
+`)
+	if v.Width != 430 || v.Height != 932 || v.DeviceScaleFactor != 2 || !v.IsMobile || v.HasTouch || v.UserAgent != "custom" {
+		t.Fatalf("overrides: %+v", v)
 	}
 }

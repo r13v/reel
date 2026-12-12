@@ -17,7 +17,7 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Frame is a single captured 1920x1080 JPEG frame with its beat-relative timestamp in seconds.
+// Frame is a single captured JPEG frame of the frame size of the scene device, with its beat-relative timestamp in seconds.
 type Frame struct {
 	Path      string
 	Timestamp float64
@@ -79,10 +79,8 @@ func (r *screencastRecorder) attach(ctx context.Context) error {
 
 	quality := int64(93)
 	if _, err := call(evCtx, page.StartScreencast, page.StartScreencastParams{
-		Format:    page.StartScreencastFormatJpeg,
-		Quality:   &quality,
-		MaxWidth:  ViewportWidth,
-		MaxHeight: ViewportHeight,
+		Format:  page.StartScreencastFormatJpeg,
+		Quality: &quality,
 	}); err != nil {
 		cancelEvs()
 		<-r.evDone
@@ -162,6 +160,7 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		r.writeWG.Add(1)
 		r.mu.Unlock()
 
+		r.recordWriteErr(r.sess.screen.checkFrame(data))
 		if err := os.WriteFile(filePath, data, 0o600); err != nil {
 			r.recordWriteErr(fmt.Errorf("write screencast frame %s: %w", filePath, err))
 		}
@@ -177,6 +176,9 @@ func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error
 	})
 	if err != nil {
 		return fmt.Errorf("capture anchor frame for beat %d: %w", bi, err)
+	}
+	if err := r.sess.screen.checkFrame(shot.Data); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	r.frameSeq++
@@ -298,11 +300,11 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 	}
 
 	results := make([]BeatCapture, len(sc.Beats))
-	for i, b := range sc.Beats {
+	for i, d := range beatDurations {
 		results[i] = BeatCapture{
 			Index:          i,
-			IsSlide:        b.IsSlide(),
-			TargetDuration: beatDurations[i],
+			IsSlide:        sc.Beats[i].IsSlide(),
+			TargetDuration: d,
 		}
 	}
 
@@ -314,10 +316,10 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 
 	for i, beat := range sc.Beats {
 		if beat.IsSlide() {
-			results[i].ActualDuration = beatDurations[i]
+			results[i].ActualDuration = results[i].TargetDuration
 			continue
 		}
-		if err := rec.recordBeat(ctx, i, beat, beatDurations[i]); err != nil {
+		if err := rec.recordBeat(ctx, i, beat, results[i].TargetDuration); err != nil {
 			return nil, err
 		}
 	}
@@ -335,7 +337,7 @@ func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *Be
 			return nil, err
 		}
 		defer s.Release(el)
-		r, err := s.RefreshRect(el)
+		r, err := s.ScreenRect(el)
 		if err != nil {
 			return nil, err
 		}

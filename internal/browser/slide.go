@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
@@ -61,7 +61,7 @@ type cardView struct {
 	Theme    themeCSS
 }
 
-// RenderCard renders a title, section, or end card to a 1920x1080 PNG using headless Chrome.
+// RenderCard renders a title, section, or end card to a PNG of the video size.
 func (s *Session) RenderCard(ctx context.Context, card scene.Card, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -93,7 +93,7 @@ type diffView struct {
 	Theme themeCSS
 }
 
-// RenderDiff runs git diff for base..head on path (resolved from repo root) and renders a 1920x1080 PNG code slide.
+// RenderDiff runs git diff for base..head on path (resolved from repo root) and renders a PNG code slide of the video size.
 func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Diff, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -180,7 +180,7 @@ type cameraOverlayView struct {
 	Theme          themeCSS
 }
 
-// RenderCameraOverlay renders a transparent 1920x1080 RGBA PNG containing dim and/or highlight overlays.
+// RenderCameraOverlay renders a transparent RGBA PNG of the video size containing dim and/or highlight overlays.
 func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -195,8 +195,8 @@ func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect,
 	}
 	var buf bytes.Buffer
 	if err := cameraOverlayTemplate.Execute(&buf, cameraOverlayView{
-		DimStyle:       rectCSS(padRect(dim, 12)),
-		HighlightStyle: rectCSS(padRect(highlight, 8)),
+		DimStyle:       rectCSS(s.padRect(dim, 12)),
+		HighlightStyle: rectCSS(s.padRect(highlight, 8)),
 		Theme:          tCSS,
 	}); err != nil {
 		return fmt.Errorf("render camera overlay HTML: %w", err)
@@ -210,14 +210,14 @@ type calloutOverlayView struct {
 	Theme themeCSS
 }
 
-// RenderCalloutOverlay renders a transparent 1920x1080 RGBA PNG containing a positioned callout pill.
+// RenderCalloutOverlay renders a transparent RGBA PNG of the video size containing a positioned callout pill.
 func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
 		return err
 	}
 	//nolint:gosec // G203: CSS string contains only static positions and numeric coordinates formatted in Go
-	style := template.CSS(computeCalloutPosition(target, callout.Position))
+	style := template.CSS(computeCalloutPosition(target, callout.Position, float64(s.screen.vp.Width), float64(s.screen.vp.Height)))
 	var buf bytes.Buffer
 	if err := calloutOverlayTemplate.Execute(&buf, calloutOverlayView{
 		Text:  callout.Text,
@@ -229,18 +229,24 @@ func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callou
 	return s.renderHTML(ctx, buf.String(), outPath, true)
 }
 
-func padRect(r *Rect, pad float64) *Rect {
+func (s *Session) padRect(r *Rect, pad float64) *Rect {
 	if r == nil {
 		return nil
 	}
 	x := max(0.0, r.X-pad)
 	y := max(0.0, r.Y-pad)
-	w := min(float64(ViewportWidth)-x, r.W+2*pad)
-	h := min(float64(ViewportHeight)-y, r.H+2*pad)
+	w := min(float64(s.screen.vp.Width)-x, r.W+2*pad)
+	h := min(float64(s.screen.vp.Height)-y, r.H+2*pad)
 	return &Rect{X: x, Y: y, W: w, H: h}
 }
 
-func computeCalloutPosition(target *Rect, pos string) string {
+// computeCalloutPosition places the callout pill in a vw x vh viewport. pw is the width that
+// the positions plan for: 420 in a wide viewport, and the max-width of the pill (100vw - 112px)
+// in a narrow one. m is the margin to the viewport edge.
+func computeCalloutPosition(target *Rect, pos string, vw, vh float64) string {
+	pw := min(420, vw-112)
+	m := min(60, (vw-pw)/2)
+	half := min(260, vw/2)
 	if target == nil {
 		switch pos {
 		case "top":
@@ -263,33 +269,33 @@ func computeCalloutPosition(target *Rect, pos string) string {
 	}
 
 	if pos == "" {
-		if target.Y+target.H+110 < float64(ViewportHeight) {
+		if target.Y+target.H+110 < vh {
 			pos = "bottom"
 		} else {
 			pos = "top"
 		}
 	}
 	cx, cy := target.Center()
-	clampX := func(x float64) float64 { return min(max(x, 260), float64(ViewportWidth)-260) }
-	clampY := func(y float64) float64 { return min(max(y, 64), float64(ViewportHeight)-110) }
+	clampX := func(x float64) float64 { return min(max(x, half), vw-half) }
+	clampY := func(y float64) float64 { return min(max(y, 64), vh-110) }
 
 	switch pos {
 	case "top":
 		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translate(-50%%, -100%%);", clampX(cx), max(72.0, target.Y-20))
 	case "left":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translate(-100%%, -50%%);", max(420.0, target.X-24), clampY(cy))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translate(-100%%, -50%%);", max(pw, target.X-24), clampY(cy))
 	case "right":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateY(-50%%);", min(float64(ViewportWidth)-440, target.X+target.W+24), clampY(cy))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateY(-50%%);", min(vw-pw-20, target.X+target.W+24), clampY(cy))
 	case "top-left":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateY(-100%%);", min(max(target.X, 40), float64(ViewportWidth)-480), max(72.0, target.Y-20))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateY(-100%%);", min(max(target.X, 40), vw-pw-m), max(72.0, target.Y-20))
 	case "top-right":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translate(-100%%, -100%%);", max(target.X+target.W, 480), max(72.0, target.Y-20))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translate(-100%%, -100%%);", max(target.X+target.W, pw+m), max(72.0, target.Y-20))
 	case "bottom-left":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx;", min(max(target.X, 40), float64(ViewportWidth)-480), min(target.Y+target.H+20, float64(ViewportHeight)-110))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx;", min(max(target.X, 40), vw-pw-m), min(target.Y+target.H+20, vh-110))
 	case "bottom-right":
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-100%%);", max(target.X+target.W, 480), min(target.Y+target.H+20, float64(ViewportHeight)-110))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-100%%);", max(target.X+target.W, pw+m), min(target.Y+target.H+20, vh-110))
 	default: // bottom
-		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-50%%);", clampX(cx), min(target.Y+target.H+20, float64(ViewportHeight)-110))
+		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-50%%);", clampX(cx), min(target.Y+target.H+20, vh-110))
 	}
 }
 
@@ -310,18 +316,14 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 		return fmt.Errorf("init slide tab: %w", err)
 	}
 
-	targetID := chromedp.FromContext(tabCtx).Target.TargetID
-	win, err := callBrowser(tabCtx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
-		TargetID: targetID,
-	})
-	if err != nil {
-		return fmt.Errorf("get window for slide tab: %w", err)
+	if err := s.screen.fitWindow(tabCtx); err != nil {
+		return fmt.Errorf("size slide tab: %w", err)
 	}
-	if _, err := callBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
-		WindowID: win.WindowID,
-		Width:    ViewportWidth,
-		Height:   ViewportHeight,
-	}); err != nil {
+	metrics := s.screen.cardMetrics()
+	if transparent { // an overlay of the page
+		metrics = s.screen.pageMetrics(false)
+	}
+	if _, err := call(tabCtx, emulation.SetDeviceMetricsOverride, metrics); err != nil {
 		return fmt.Errorf("size slide tab: %w", err)
 	}
 
@@ -356,7 +358,7 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 var cardTemplate = template.Must(template.New("card").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1920px; height: 1080px; overflow: hidden; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; }
 body {
   display: flex; flex-direction: column; justify-content: center; padding: 140px 160px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
@@ -388,7 +390,7 @@ h1 {
 var diffTemplate = template.Must(template.New("diff").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1920px; height: 1080px; overflow: hidden; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; }
 body {
   display: flex; flex-direction: column; padding: 64px 84px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
@@ -437,7 +439,7 @@ h1 { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; }
 var cameraOverlayTemplate = template.Must(template.New("cameraOverlay").Parse(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; position: relative; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; position: relative; }
 .dim-hole {
   position: absolute; border-radius: 14px;
   box-shadow: 0 0 0 9999px color-mix(in srgb, {{.Theme.Background}} 64%, transparent);
@@ -455,9 +457,9 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: transp
 var calloutOverlayTemplate = template.Must(template.New("calloutOverlay").Parse(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; position: relative; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; position: relative; }
 .callout {
-  position: absolute; max-width: 680px;
+  position: absolute; max-width: min(680px, calc(100vw - 112px));
   display: inline-flex; align-items: center; gap: 14px;
   padding: 16px 24px; border-radius: 14px;
   background: color-mix(in srgb, {{.Theme.Background}} 92%, transparent); color: {{.Theme.Text}};

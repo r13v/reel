@@ -31,6 +31,8 @@ type Options struct {
 	HideSelectors []string
 	Theme         scene.Theme
 	Auth          *Auth // applied before the first navigation of a scene
+	// Viewport is the device of the scene. The zero value is scene.DesktopViewport.
+	Viewport scene.Viewport
 }
 
 // Session drives a single Chrome window/tab over CDP.
@@ -45,7 +47,8 @@ type Session struct {
 	theme         scene.Theme
 	x             float64
 	y             float64
-	dragging      bool // the left button is held by a drag
+	dragging      bool // the left button or the finger is held down by a drag
+	screen        screen
 	// tabs are the tabs of the scene in the order they opened; active is the one that s.ctx drives.
 	tabs       []*tab
 	active     *tab
@@ -59,9 +62,10 @@ type Session struct {
 	closed          bool
 }
 
-// Open verifies Chrome, launches (or attaches to) Chrome, sizes contents to 1920x1080,
-// and installs the cursor/ring/HUD overlay script.
+// Open verifies Chrome, launches (or attaches to) Chrome, sizes its window to the frames of
+// the scene device, and installs the device emulation and the cursor/ring/HUD overlay script.
 func Open(ctx context.Context, opts Options) (*Session, error) {
+	vp := opts.Viewport.OrDesktop()
 	if _, err := CheckChrome(ctx); err != nil {
 		return nil, err
 	}
@@ -106,7 +110,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
 			chromedp.ExecPath(chromeBin),
 			chromedp.UserDataDir(profileDir),
-			chromedp.WindowSize(ViewportWidth, ViewportHeight),
+			chromedp.WindowSize(vp.FrameSize()),
 			chromedp.Flag("hide-scrollbars", true),
 		)
 		if !opts.Headless {
@@ -128,8 +132,9 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		hideSelectors: append([]string(nil), opts.HideSelectors...),
 		theme:         scene.DefaultTheme().Merge(opts.Theme),
 		auth:          opts.Auth,
-		x:             1200,
-		y:             650,
+		// The cursor starts right of and below the center of the viewport.
+		x: float64(vp.Width) * 1200 / 1920,
+		y: float64(vp.Height) * 650 / 1080,
 	}
 
 	cleanupOnErr := func(err error) (*Session, error) {
@@ -142,32 +147,16 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		return cleanupOnErr(fmt.Errorf("initialize browser target: %w", err))
 	}
 
-	targetID := chromedp.FromContext(tabCtx).Target.TargetID
-	win, err := callBrowser(tabCtx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
-		TargetID: targetID,
-	})
+	dpr, err := windowDPR(tabCtx)
 	if err != nil {
-		return cleanupOnErr(fmt.Errorf("get Chrome window for target: %w", err))
+		return cleanupOnErr(err)
 	}
-	// Chrome opens maximized when the screen is smaller than the window size, and it
-	// resizes only windows in the normal state.
-	if win.Bounds.WindowState != cdpbrowser.WindowStateNormal {
-		if _, err := callBrowser(tabCtx, cdpbrowser.SetWindowBounds, cdpbrowser.SetWindowBoundsParams{
-			WindowID: win.WindowID,
-			Bounds:   &cdpbrowser.Bounds{WindowState: cdpbrowser.WindowStateNormal},
-		}); err != nil {
-			return cleanupOnErr(fmt.Errorf("restore Chrome window from %s state: %w", win.Bounds.WindowState, err))
-		}
-	}
-	if _, err := callBrowser(tabCtx, cdpbrowser.SetContentsSize, cdpbrowser.SetContentsSizeParams{
-		WindowID: win.WindowID,
-		Width:    ViewportWidth,
-		Height:   ViewportHeight,
-	}); err != nil {
-		return cleanupOnErr(fmt.Errorf("set Chrome contents size to %dx%d: %w", ViewportWidth, ViewportHeight, err))
+	s.screen = newScreen(vp, dpr)
+	if err := s.screen.fitWindow(tabCtx); err != nil {
+		return cleanupOnErr(err)
 	}
 
-	first.id = targetID
+	first.id = chromedp.FromContext(tabCtx).Target.TargetID
 	if err := s.prepareTab(s.active); err != nil {
 		return cleanupOnErr(err)
 	}
@@ -203,6 +192,7 @@ func (s *Session) overlayScript() (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(&script, "window.__demoTheme = %s;\n", themeRaw)
+	fmt.Fprintf(&script, "window.__demoTouch = %t;\n", s.screen.vp.HasTouch)
 	script.WriteString(overlayJS)
 	return script.String(), nil
 }
@@ -210,6 +200,9 @@ func (s *Session) overlayScript() (string, error) {
 // prepareTab sets up tab t before reel uses it: the overlay and the page clock for each new
 // document, and the page watch.
 func (s *Session) prepareTab(t *tab) error {
+	if err := s.screen.emulatePage(t.ctx); err != nil {
+		return err
+	}
 	script, err := s.overlayScript()
 	if err != nil {
 		return err
@@ -291,13 +284,12 @@ func (s *Session) Navigate(ctx context.Context, rawURL string) error {
 	if err := s.verifyOverlay(); err != nil {
 		return err
 	}
-	// Place cursor at its current position so it is immediately visible on screen.
-	_, err = call(callCtx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
-		Type: input.DispatchMouseEventTypeMouseMoved,
-		X:    s.x,
-		Y:    s.y,
-	})
-	return err
+	// Place cursor at its current position so it is immediately visible on screen. A touch screen
+	// has no cursor.
+	if s.screen.vp.HasTouch {
+		return nil
+	}
+	return s.mouse(callCtx, input.DispatchMouseEventParams{Type: input.DispatchMouseEventTypeMouseMoved})
 }
 
 func (s *Session) resolveURL(raw string) (string, error) {
@@ -424,7 +416,7 @@ func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 	execOpts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chromeBin),
 		chromedp.UserDataDir(profileDir),
-		chromedp.WindowSize(ViewportWidth, ViewportHeight),
+		chromedp.WindowSize(scene.DesktopViewport.FrameSize()),
 		chromedp.VisibleWindow,
 	)
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.WithoutCancel(ctx), execOpts...)

@@ -113,8 +113,9 @@ func (s *Session) waitTab(ctx context.Context, ta scene.TabAction) (*tab, error)
 // chromedp cannot set up a tab before its first load: it drops the messages of auto-attached
 // child sessions, browser-level auto-attach is flat-only, and Chrome refuses
 // Target.sendMessageToTarget for flat sessions.
-// The overlay goes into that document; a scene clock needs a reload, because the timers of the
-// page scripts must be the timers of the clock from the start.
+// The overlay goes into that document. A scene clock or device needs a reload: the timers of
+// the page scripts must be the timers of the clock from the start, and the page must load
+// with the viewport, the touch screen, and the user agent of the device.
 func (s *Session) attachTab(t *tab) error {
 	tctx, cancel := chromedp.NewContext(s.tabs[0].ctx, chromedp.WithTargetID(t.id))
 	// The first call binds the tab to tctx, so it goes through chromedp directly.
@@ -126,9 +127,12 @@ func (s *Session) attachTab(t *tab) error {
 	if err := s.prepareTab(t); err != nil {
 		return fmt.Errorf("tab: %w", err)
 	}
-	if s.clock != nil {
+	if err := s.screen.fitWindow(tctx); err != nil {
+		return fmt.Errorf("tab: %w", err)
+	}
+	if s.clock != nil || s.screen.emulatesDevice() {
 		if _, err := run(tctx, longCDPTimeout, "Page.reload", chromedp.Reload()); err != nil {
-			return fmt.Errorf("tab: reload to install the page clock: %w", err)
+			return fmt.Errorf("tab: reload to install the page clock and the device: %w", err)
 		}
 		return nil
 	}
@@ -170,6 +174,9 @@ func (s *Session) switchTab(ctx context.Context, t *tab) error {
 	}
 	if err := s.verifyOverlay(); err != nil {
 		return err
+	}
+	if s.screen.vp.HasTouch {
+		return nil
 	}
 	return s.mouse(callCtx, input.DispatchMouseEventParams{Type: input.DispatchMouseEventTypeMouseMoved})
 }

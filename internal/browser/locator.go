@@ -18,7 +18,7 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Rect is a viewport-relative bounding rectangle in CSS pixels (1920x1080). For an element in
+// Rect is a viewport-relative bounding rectangle in CSS pixels of the page. For an element in
 // a frame, it is relative to the top-level viewport.
 type Rect struct {
 	X float64 `json:"x"`
@@ -462,9 +462,16 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-// RefreshRect scrolls el into view if outside the viewport and returns its fresh bounding rect.
+// RefreshRect scrolls el into view if outside the viewport and returns its fresh bounding rect in
+// CSS pixels of the page, the coordinates of input events.
 func (s *Session) RefreshRect(el *Element) (Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return viewRect(this); }`)
+}
+
+// ScreenRect is RefreshRect in CSS pixels of the screen, the coordinates of the video overlays.
+// They differ from the page when a mobile page is zoomed.
+func (s *Session) ScreenRect(el *Element) (Rect, error) {
+	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return toScreen(viewRect(this)); }`)
 }
 
 func (s *Session) measure(el *Element, fn string) (Rect, error) {
@@ -489,7 +496,8 @@ func (s *Session) measure(el *Element, fn string) (Rect, error) {
 }
 
 // jsViewRect defines frameOffset(f), the position of the content box of iframe f in its own
-// viewport, and viewRect(el), the bounding rect of el in the top-level viewport.
+// viewport, viewRect(el), the bounding rect of el in the top-level viewport, and toScreen(r), a rect of
+// the top-level viewport on the screen.
 const jsViewRect = `
 const frameOffset = (f) => {
 	const fr = f.getBoundingClientRect();
@@ -505,6 +513,12 @@ const viewRect = (el) => {
 		y += o.y;
 	}
 	return { x, y, w: r.width, h: r.height };
+};
+// toScreen converts a rect in the layout viewport to the visual viewport, which is the screen.
+// They differ when a mobile page is zoomed, such as a page without <meta name="viewport">.
+const toScreen = (r) => {
+	const v = window.top.visualViewport;
+	return { x: (r.x - v.offsetLeft) * v.scale, y: (r.y - v.offsetTop) * v.scale, w: r.w * v.scale, h: r.h * v.scale };
 };
 `
 

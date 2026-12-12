@@ -25,7 +25,7 @@ import (
 // version is set at release build time via -ldflags "-X main.version=...".
 var version = "dev"
 
-const helpText = `reel — record narrated 1080p60 web app walkthrough videos from a YAML scene
+const helpText = `reel — record narrated 60fps web app walkthrough videos from a YAML scene
 
 Usage:
   reel                                    Show this help
@@ -142,6 +142,10 @@ func runPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	vp, err := sc.Viewport()
+	if err != nil {
+		return err
+	}
 	resolvedTheme, err := resolveSceneTheme(sc)
 	if err != nil {
 		return err
@@ -153,6 +157,7 @@ func runPreview(ctx context.Context, args []string) error {
 		HideSelectors: sc.Hide,
 		Theme:         resolvedTheme,
 		Auth:          auth,
+		Viewport:      vp,
 	})
 	if err != nil {
 		return err
@@ -212,6 +217,10 @@ func runRecord(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	vp, err := sc.Viewport()
+	if err != nil {
+		return err
+	}
 
 	// Verify Chrome before calling any TTS API.
 	if _, err := browser.CheckChrome(ctx); err != nil {
@@ -229,16 +238,17 @@ func runRecord(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(workDir)
 
-	inputs, err := captureSceneInputs(ctx, sc, resolvedTheme, auth, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
+	inputs, err := captureSceneInputs(ctx, sc, vp, resolvedTheme, auth, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintf(os.Stderr, "[render] encoding video.mp4, subtitles, and transcript...\n")
 	renderRes, err := render.Render(ctx, inputs, render.Options{
-		OutDir: *outDir,
-		Title:  sc.Title,
-		Theme:  resolvedTheme,
+		OutDir:   *outDir,
+		Title:    sc.Title,
+		Theme:    resolvedTheme,
+		Viewport: vp,
 	})
 	if err != nil {
 		return err
@@ -328,6 +338,7 @@ func resolveSceneTheme(sc *scene.Scene) (scene.Theme, error) {
 func captureSceneInputs(
 	ctx context.Context,
 	sc *scene.Scene,
+	vp scene.Viewport,
 	theme scene.Theme,
 	auth *browser.Auth,
 	attach bool,
@@ -342,6 +353,7 @@ func captureSceneInputs(
 		HideSelectors: sc.Hide,
 		Theme:         theme,
 		Auth:          auth,
+		Viewport:      vp,
 	})
 	if err != nil {
 		return nil, err
@@ -359,7 +371,7 @@ func captureSceneInputs(
 		return nil, failWithReport(sess, failDir, err)
 	}
 
-	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, caps, theme, workDir)
+	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, vp, caps, theme, workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +418,7 @@ func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Sce
 	return slidePaths, nil
 }
 
-func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
+func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, vp scene.Viewport, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
 	camOverlayPaths := make([]string, len(sc.Beats))
 	calloutOverlayPaths := make([]string, len(sc.Beats))
 	for i, b := range sc.Beats {
@@ -424,7 +436,7 @@ func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.S
 			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_callout.png", i))
 			targetRect := caps[i].CalloutRect
 			if targetRect != nil && b.Camera != nil && b.Camera.Zoom != nil && caps[i].ZoomRect != nil {
-				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale)
+				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale, vp)
 				targetRect = &transformed
 			}
 			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, targetRect, theme, p); err != nil {
@@ -448,12 +460,12 @@ func printRecordSummary(renderRes *render.Result, rep *review.Report, reviewDir 
 	fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(reviewDir, "report.md"), filepath.Join(reviewDir, rep.ContactSheet))
 }
 
-func transformRectForZoom(target, zoomTarget browser.Rect, scale float64) browser.Rect {
+func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp scene.Viewport) browser.Rect {
 	if scale <= 1.0 {
 		scale = 1.6
 	}
-	w := float64(browser.ViewportWidth)
-	h := float64(browser.ViewportHeight)
+	w := float64(vp.Width)
+	h := float64(vp.Height)
 	cropW := w / scale
 	cropH := h / scale
 	cx, cy := zoomTarget.Center()

@@ -19,8 +19,6 @@ import (
 
 const (
 	MinChromeMajor = 144
-	ViewportWidth  = 1920
-	ViewportHeight = 1080
 )
 
 var chromeVersionRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)\.(\d+)`)

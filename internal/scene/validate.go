@@ -86,6 +86,9 @@ func (s *Scene) Validate() error {
 	if err := s.validateAuth(); err != nil {
 		return err
 	}
+	if err := s.validateTouch(); err != nil {
+		return err
+	}
 
 	for i, sel := range s.Hide {
 		if strings.TrimSpace(sel) == "" {

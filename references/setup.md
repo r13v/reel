@@ -1,6 +1,6 @@
 # reel — Agent Onboarding & Recording Guide
 
-Follow these steps to install `reel`, verify the environment, configure narration safely, and record a narrated 1080p60 walkthrough video (PR review, product demo, release notes, bug report, or tutorial).
+Follow these steps to install `reel`, verify the environment, configure narration safely, and record a narrated 60fps walkthrough video (PR review, product demo, release notes, bug report, or tutorial).
 
 ## 1. Check or Install `reel`
 

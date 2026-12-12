@@ -72,28 +72,30 @@ func (t Theme) Merge(override Theme) Theme {
 
 // Scene is the top-level YAML specification for a reel walkthrough.
 type Scene struct {
-	Dir     string   `yaml:"-"`
-	Title   string   `yaml:"title,omitempty"`
-	URL     string   `yaml:"url,omitempty"`
-	Voice   Voice    `yaml:"voice,omitempty"`
-	Theme   Theme    `yaml:"theme,omitempty"`
-	Include []string `yaml:"include,omitempty"`
-	Hide    []string `yaml:"hide,omitempty"`
-	Clock   *Clock   `yaml:"clock,omitempty"`
-	Auth    *Auth    `yaml:"auth,omitempty"`
-	Setup   []Action `yaml:"setup,omitempty"`
-	Beats   []Beat   `yaml:"beats"`
+	Dir       string   `yaml:"-"`
+	Title     string   `yaml:"title,omitempty"`
+	URL       string   `yaml:"url,omitempty"`
+	Voice     Voice    `yaml:"voice,omitempty"`
+	Theme     Theme    `yaml:"theme,omitempty"`
+	Include   []string `yaml:"include,omitempty"`
+	Hide      []string `yaml:"hide,omitempty"`
+	Clock     *Clock   `yaml:"clock,omitempty"`
+	Auth      *Auth    `yaml:"auth,omitempty"`
+	Emulation `yaml:",inline"`
+	Setup     []Action `yaml:"setup,omitempty"`
+	Beats     []Beat   `yaml:"beats"`
 }
 
 // includeFile is the allowed YAML subset for files referenced by include.
 type includeFile struct {
-	Theme   Theme    `yaml:"theme,omitempty"`
-	Include []string `yaml:"include,omitempty"`
-	Hide    []string `yaml:"hide,omitempty"`
-	Clock   *Clock   `yaml:"clock,omitempty"`
-	Auth    *Auth    `yaml:"auth,omitempty"`
-	Setup   []Action `yaml:"setup,omitempty"`
-	Beats   []Beat   `yaml:"beats,omitempty"`
+	Theme     Theme    `yaml:"theme,omitempty"`
+	Include   []string `yaml:"include,omitempty"`
+	Hide      []string `yaml:"hide,omitempty"`
+	Clock     *Clock   `yaml:"clock,omitempty"`
+	Auth      *Auth    `yaml:"auth,omitempty"`
+	Emulation `yaml:",inline"`
+	Setup     []Action `yaml:"setup,omitempty"`
+	Beats     []Beat   `yaml:"beats,omitempty"`
 }
 
 // Clock sets the time of the page clock (Date, timers, performance.now) at the first navigation.
