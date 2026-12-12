@@ -51,8 +51,10 @@ type screencastRecorder struct {
 	beatSkipped   time.Duration
 	frameSeq      int
 	stopped       bool
-	cancelEvs     context.CancelFunc
-	evDone        chan struct{}
+	// scaledFrames and fullFrames count the screencast frames that Chrome scaled down and the others.
+	scaledFrames, fullFrames int
+	cancelEvs                context.CancelFunc
+	evDone                   chan struct{}
 }
 
 func startScreencastRecorder(ctx context.Context, sess *Session, framesDir string, results []BeatCapture) (*screencastRecorder, error) {
@@ -138,8 +140,18 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		}(f.SessionID)
 
 		metaTS := f.Metadata.Timestamp.Float64()
-
+		scaled, err := r.sess.screen.scaledFrame(f.Data, f.Metadata)
+		if err != nil {
+			r.recordWriteErr(err)
+			continue
+		}
 		r.mu.Lock()
+		if scaled {
+			r.scaledFrames++
+			r.mu.Unlock()
+			continue // The video keeps the previous frame.
+		}
+		r.fullFrames++
 		if r.stopped || r.paused || r.activeBeat < 0 {
 			r.mu.Unlock()
 			continue
@@ -209,6 +221,9 @@ func (r *screencastRecorder) stop() error {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.writeErr == nil && r.fullFrames == 0 && r.scaledFrames > 0 {
+		return fmt.Errorf("all %d screencast frames are scaled down by Chrome", r.scaledFrames)
+	}
 	return r.writeErr
 }
 

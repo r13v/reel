@@ -1,8 +1,10 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/r13v/reel/internal/scene"
@@ -244,5 +247,47 @@ func TestCardCoversVideo(t *testing.T) {
 		if vw, vh := vp.VideoSize(); w < vw || h < vh {
 			t.Errorf("%s: card is %dx%d, video is %dx%d", name, w, h, vw, vh)
 		}
+	}
+}
+
+// TestScaledFrame feeds the recorder frames of a 500x640 window with a 320x640 viewport. Chrome on
+// the macOS runner sometimes scales a frame down to 320x410: the recorder drops it. A frame of the
+// size in its metadata stays, even when it is smaller than the video, so that checkFrame fails it.
+func TestScaledFrame(t *testing.T) {
+	frame := func(w, h int, devW, devH float64) page.EventScreencastFrame {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
+			t.Fatal(err)
+		}
+		return page.EventScreencastFrame{Data: b.Bytes(), Metadata: &page.ScreencastFrameMetadata{DeviceWidth: devW, DeviceHeight: devH}}
+	}
+	record := func(frames ...page.EventScreencastFrame) *screencastRecorder {
+		r := &screencastRecorder{
+			sess:      &Session{screen: newScreen(scene.Viewport{Width: 320, Height: 640, DeviceScaleFactor: 1}, 1)},
+			framesDir: t.TempDir(),
+			results:   make([]BeatCapture, 1),
+			evDone:    make(chan struct{}),
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // The acks fail at once; the test does not check writeErr, which gets their errors.
+		r.eventLoop(ctx, func(yield func(page.EventScreencastFrame, error) bool) {
+			for _, f := range frames {
+				if !yield(f, nil) {
+					return
+				}
+			}
+		})
+		r.writeWG.Wait()
+		return r
+	}
+
+	full, scaled := frame(500, 640, 500, 640), frame(320, 410, 500, 640)
+	r := record(full, scaled, full)
+	if n := len(r.results[0].Frames); n != 2 || r.scaledFrames != 1 {
+		t.Fatalf("a scaled frame between full ones: %d frames, %d scaled, want 2 frames, 1 scaled", n, r.scaledFrames)
+	}
+	r = record(frame(320, 410, 320, 410))
+	if n := len(r.results[0].Frames); n != 1 || r.scaledFrames != 0 {
+		t.Fatalf("a small frame of its metadata size: %d frames, %d scaled, want 1 frame, 0 scaled", n, r.scaledFrames)
 	}
 }
