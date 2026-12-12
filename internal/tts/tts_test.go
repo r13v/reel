@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -525,5 +526,16 @@ func TestOpenAIBaseURLFromConfig(t *testing.T) {
 	}
 	if gotAuth != "" {
 		t.Fatalf("expected empty auth header, got %q", gotAuth)
+	}
+}
+
+func TestEveryProviderHasInit(t *testing.T) {
+	if len(inits) != len(provider.All) {
+		t.Fatalf("inits has %d providers, provider.All has %d", len(inits), len(provider.All))
+	}
+	for _, spec := range provider.All {
+		if inits[spec.Name] == nil {
+			t.Errorf("no init for provider %q", spec.Name)
+		}
 	}
 }

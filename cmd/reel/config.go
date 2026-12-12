@@ -12,14 +12,16 @@ import (
 	"golang.org/x/term"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
-const configUsage = `usage:
-  reel config set <gemini|openai|elevenlabs> [--model <id>] [--base-url <url>]
-  reel config unset <gemini|openai|elevenlabs>
-  reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]
+var (
+	providerArg  = "<" + provider.CloudNames("|") + ">"
+	configSetUse = "usage: reel config set " + providerArg + " [--model <id>] [--base-url <url>]"
+	configUsage  = "usage:\n  reel config set " + providerArg + " [--model <id>] [--base-url <url>]\n  reel config unset " + providerArg + "\n" + `  reel config theme [--accent #RRGGBB] [--background #RRGGBB] [--text #RRGGBB] [--reset]
   reel config path`
+)
 
 type configIO struct {
 	stdin        io.Reader
@@ -179,11 +181,11 @@ func formatThemeSummary(custom scene.Theme) string {
 
 func runConfigUnset(args []string, cio configIO) error {
 	if len(args) != 1 {
-		return errors.New("usage: reel config unset <gemini|openai|elevenlabs>")
+		return errors.New("usage: reel config unset " + providerArg)
 	}
-	provider := args[0]
-	if !config.IsValidProvider(provider) {
-		return fmt.Errorf("unknown provider %q (expected gemini, openai, or elevenlabs)", provider)
+	name := args[0]
+	if _, ok := provider.LookupCloud(name); !ok {
+		return fmt.Errorf("unknown provider %q (expected %s)", name, provider.CloudNames(", "))
 	}
 
 	cfgPath, err := config.DefaultPath()
@@ -194,21 +196,21 @@ func runConfigUnset(args []string, cio configIO) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := cfg.Providers[provider]; !ok {
-		_, err = fmt.Fprintf(cio.stdout, "%s is not configured in %s\n", provider, cfgPath)
+	if _, ok := cfg.Providers[name]; !ok {
+		_, err = fmt.Fprintf(cio.stdout, "%s is not configured in %s\n", name, cfgPath)
 		return err
 	}
-	delete(cfg.Providers, provider)
+	delete(cfg.Providers, name)
 	if err := config.Save(cfgPath, cfg); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cio.stdout, "removed %s from %s\n", provider, cfgPath)
+	_, err = fmt.Fprintf(cio.stdout, "removed %s from %s\n", name, cfgPath)
 	return err
 }
 
-func parseConfigSetArgs(args []string) (provider, model, baseURL string, setModel, setBaseURL bool, err error) {
+func parseConfigSetArgs(args []string) (name, model, baseURL string, setModel, setBaseURL bool, err error) {
 	if len(args) == 0 {
-		return "", "", "", false, false, errors.New("usage: reel config set <gemini|openai|elevenlabs> [--model <id>] [--base-url <url>]")
+		return "", "", "", false, false, errors.New(configSetUse)
 	}
 
 	fs := flag.NewFlagSet("config set", flag.ContinueOnError)
@@ -218,7 +220,7 @@ func parseConfigSetArgs(args []string) (provider, model, baseURL string, setMode
 
 	var parseArgs []string
 	if !strings.HasPrefix(args[0], "-") {
-		provider = args[0]
+		name = args[0]
 		parseArgs = args[1:]
 	} else {
 		parseArgs = args
@@ -227,17 +229,18 @@ func parseConfigSetArgs(args []string) (provider, model, baseURL string, setMode
 	if err := fs.Parse(parseArgs); err != nil {
 		return "", "", "", false, false, err
 	}
-	if provider == "" {
+	if name == "" {
 		if fs.NArg() != 1 {
-			return "", "", "", false, false, errors.New("usage: reel config set <gemini|openai|elevenlabs> [--model <id>] [--base-url <url>]")
+			return "", "", "", false, false, errors.New(configSetUse)
 		}
-		provider = fs.Arg(0)
+		name = fs.Arg(0)
 	} else if fs.NArg() != 0 {
-		return "", "", "", false, false, errors.New("usage: reel config set <gemini|openai|elevenlabs> [--model <id>] [--base-url <url>]")
+		return "", "", "", false, false, errors.New(configSetUse)
 	}
 
-	if !config.IsValidProvider(provider) {
-		return "", "", "", false, false, fmt.Errorf("unknown provider %q (expected gemini, openai, or elevenlabs)", provider)
+	spec, ok := provider.LookupCloud(name)
+	if !ok {
+		return "", "", "", false, false, fmt.Errorf("unknown provider %q (expected %s)", name, provider.CloudNames(", "))
 	}
 
 	fs.Visit(func(f *flag.Flag) {
@@ -248,14 +251,14 @@ func parseConfigSetArgs(args []string) (provider, model, baseURL string, setMode
 			setBaseURL = true
 		}
 	})
-	if setBaseURL && provider != "openai" {
-		return "", "", "", false, false, errors.New("--base-url is only supported for openai")
+	if setBaseURL && !spec.HasBaseURL() {
+		return "", "", "", false, false, fmt.Errorf("--base-url is only supported for %s", provider.BaseURLNames())
 	}
-	return provider, strings.TrimSpace(*modelFlag), strings.TrimSpace(*baseURLFlag), setModel, setBaseURL, nil
+	return name, strings.TrimSpace(*modelFlag), strings.TrimSpace(*baseURLFlag), setModel, setBaseURL, nil
 }
 
 func runConfigSet(args []string, cio configIO) error {
-	provider, modelVal, baseURLVal, setModel, setBaseURL, err := parseConfigSetArgs(args)
+	name, modelVal, baseURLVal, setModel, setBaseURL, err := parseConfigSetArgs(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, err = fmt.Fprintln(cio.stdout, configUsage)
@@ -275,7 +278,7 @@ func runConfigSet(args []string, cio configIO) error {
 	if cfg.Providers == nil {
 		cfg.Providers = make(map[string]config.ProviderConfig)
 	}
-	entry := cfg.Providers[provider]
+	entry := cfg.Providers[name]
 
 	if setModel || setBaseURL {
 		if setModel {
@@ -284,33 +287,34 @@ func runConfigSet(args []string, cio configIO) error {
 		if setBaseURL {
 			entry.BaseURL = baseURLVal
 		}
-		cfg.Providers[provider] = entry
+		cfg.Providers[name] = entry
 		if err := config.Save(cfgPath, cfg); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(cio.stdout, "updated %s in %s (0600)\n", provider, cfgPath)
+		_, err = fmt.Fprintf(cio.stdout, "updated %s in %s (0600)\n", name, cfgPath)
 		return err
 	}
 
 	if !cio.isTTY() {
-		return fmt.Errorf("interactive setup requires a terminal; run 'reel config set %s' in your own interactive terminal (never paste API keys into chat)", provider)
+		return fmt.Errorf("interactive setup requires a terminal; run 'reel config set %s' in your own interactive terminal (never paste API keys into chat)", name)
 	}
 
-	updated, err := promptProviderConfig(provider, entry, cio)
+	updated, err := promptProviderConfig(name, entry, cio)
 	if err != nil {
 		return err
 	}
-	cfg.Providers[provider] = updated
+	cfg.Providers[name] = updated
 	if err := config.Save(cfgPath, cfg); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cio.stdout, "saved %s in %s (0600)\n", provider, cfgPath)
+	_, err = fmt.Fprintf(cio.stdout, "saved %s in %s (0600)\n", name, cfgPath)
 	return err
 }
 
-func promptProviderConfig(provider string, existing config.ProviderConfig, cio configIO) (config.ProviderConfig, error) {
-	keyPrompt := fmt.Sprintf("%s API key", provider)
-	if provider == "openai" {
+func promptProviderConfig(name string, existing config.ProviderConfig, cio configIO) (config.ProviderConfig, error) {
+	spec, _ := provider.Lookup(name)
+	keyPrompt := fmt.Sprintf("%s API key", name)
+	if spec.HasBaseURL() {
 		keyPrompt += " (leave empty for local server with base URL)"
 	}
 	if existing.APIKey != "" {
@@ -329,7 +333,7 @@ func promptProviderConfig(provider string, existing config.ProviderConfig, cio c
 	}
 
 	reader := bufio.NewReader(cio.stdin)
-	modelPrompt := fmt.Sprintf("%s default model (e.g. %s)", provider, exampleModel(provider))
+	modelPrompt := fmt.Sprintf("%s default model (e.g. %s)", name, spec.ExampleModel)
 	if existing.Model != "" {
 		modelPrompt += fmt.Sprintf(" [Enter to keep %s]", existing.Model)
 	} else {
@@ -343,8 +347,8 @@ func promptProviderConfig(provider string, existing config.ProviderConfig, cio c
 		existing.Model = modelIn
 	}
 
-	if provider == "openai" {
-		basePrompt := "openai base URL (optional, e.g. http://127.0.0.1:8880/v1)"
+	if spec.HasBaseURL() {
+		basePrompt := name + " base URL (optional, e.g. http://127.0.0.1:8880/v1)"
 		if existing.BaseURL != "" {
 			basePrompt += fmt.Sprintf(" [Enter to keep %s]", existing.BaseURL)
 		} else {
@@ -359,12 +363,12 @@ func promptProviderConfig(provider string, existing config.ProviderConfig, cio c
 		}
 	}
 
-	if provider == "openai" {
+	if spec.HasBaseURL() {
 		if existing.APIKey == "" && existing.BaseURL == "" {
-			return config.ProviderConfig{}, errors.New("openai requires either an API key or a base URL")
+			return config.ProviderConfig{}, fmt.Errorf("%s requires either an API key or a base URL", name)
 		}
 	} else if existing.APIKey == "" {
-		return config.ProviderConfig{}, fmt.Errorf("%s API key must not be empty", provider)
+		return config.ProviderConfig{}, fmt.Errorf("%s API key must not be empty", name)
 	}
 	return existing, nil
 }
@@ -378,17 +382,4 @@ func promptLine(r *bufio.Reader, w io.Writer, prompt string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(line), nil
-}
-
-func exampleModel(provider string) string {
-	switch provider {
-	case "gemini":
-		return "gemini-3.8-flash-tts"
-	case "openai":
-		return "gpt-4o-mini-tts"
-	case "elevenlabs":
-		return "eleven_multilingual_v2"
-	default:
-		return ""
-	}
 }

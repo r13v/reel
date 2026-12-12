@@ -2,6 +2,7 @@ package tts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -118,102 +120,102 @@ func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, err
 		cacheDir:     cacheDir,
 	}
 
-	var err error
-	switch cfg.Provider {
-	case "say":
-		if runtime.GOOS != "darwin" {
-			return nil, errors.New("say TTS provider is macOS-only (on Linux use espeak, gemini, openai, or elevenlabs)")
-		}
-		s.provider = &sayProvider{}
-	case "espeak":
-		bin, lookErr := exec.LookPath("espeak-ng")
-		if lookErr != nil {
-			return nil, fmt.Errorf("espeak TTS requires espeak-ng in PATH: %w", lookErr)
-		}
-		s.provider = &espeakProvider{bin: bin}
-	case "gemini":
-		err = initGeminiSynthesizer(s, env, sc.endpoint, httpClient)
-	case "elevenlabs":
-		err = initElevenLabsSynthesizer(s, env, sc.endpoint, httpClient)
-	case "openai":
-		err = initOpenAISynthesizer(s, env, sc.endpoint, httpClient)
-	default:
+	spec, ok := provider.Lookup(cfg.Provider)
+	if !ok {
 		return nil, fmt.Errorf("unsupported TTS provider %q", cfg.Provider)
 	}
-	if err != nil {
+	if err := inits[spec.Name](s, spec, env, sc.endpoint, httpClient); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-func initGeminiSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	apiKey := env.Get("GEMINI_API_KEY")
-	if apiKey == "" {
-		return errors.New("gemini TTS requires GEMINI_API_KEY (run: reel config set gemini, or set in env/.env)")
+type initFunc func(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error
+
+var inits = map[string]initFunc{
+	"say":        initSay,
+	"espeak":     initEspeak,
+	"gemini":     initGemini,
+	"openai":     initOpenAI,
+	"elevenlabs": initElevenLabs,
+}
+
+func initSay(s *Synthesizer, _ provider.Spec, _ Env, _ string, _ *http.Client) error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("say TTS provider is macOS-only (on Linux use espeak, %s)", provider.CloudNames(", "))
 	}
-	if s.model == "" {
-		s.model = env.Get("GEMINI_TTS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("gemini TTS requires voice.model in scene YAML, GEMINI_TTS_MODEL, or reel config set gemini")
-	}
-	if s.voice == "" {
-		return errors.New("gemini TTS requires voice.voice in scene YAML")
-	}
-	if endpoint == "" {
-		endpoint = defaultGeminiBaseURL
-	}
-	s.provider = &geminiProvider{apiKey: apiKey, baseURL: endpoint, client: client}
+	s.provider = &sayProvider{}
 	return nil
 }
 
-func initElevenLabsSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	apiKey := env.Get("ELEVENLABS_API_KEY")
-	if apiKey == "" {
-		return errors.New("elevenlabs TTS requires ELEVENLABS_API_KEY (run: reel config set elevenlabs, or set in env/.env)")
+func initEspeak(s *Synthesizer, _ provider.Spec, _ Env, _ string, _ *http.Client) error {
+	bin, err := exec.LookPath("espeak-ng")
+	if err != nil {
+		return fmt.Errorf("espeak TTS requires espeak-ng in PATH: %w", err)
 	}
-	if s.model == "" {
-		s.model = env.Get("ELEVENLABS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("elevenlabs TTS requires voice.model in scene YAML, ELEVENLABS_MODEL, or reel config set elevenlabs")
-	}
-	if s.voice == "" {
-		return errors.New("elevenlabs TTS requires voice.voice (voice ID) in scene YAML")
-	}
-	if endpoint == "" {
-		endpoint = defaultElevenLabsBaseURL
-	}
-	s.provider = &elevenlabsProvider{apiKey: apiKey, baseURL: endpoint, client: client}
+	s.provider = &espeakProvider{bin: bin}
 	return nil
 }
 
-func initOpenAISynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	baseURL := s.baseURL
-	if baseURL == "" {
-		baseURL = strings.TrimRight(env.Get("OPENAI_BASE_URL"), "/")
+func initGemini(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	apiKey, err := requireKey(spec, env)
+	if err != nil {
+		return err
 	}
-	if endpoint != "" {
-		baseURL = endpoint
+	if err := requireModelAndVoice(s, spec, env, ""); err != nil {
+		return err
 	}
-	apiKey := env.Get("OPENAI_API_KEY")
+	s.provider = &geminiProvider{apiKey: apiKey, baseURL: cmp.Or(endpoint, defaultGeminiBaseURL), client: client}
+	return nil
+}
+
+func initElevenLabs(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	apiKey, err := requireKey(spec, env)
+	if err != nil {
+		return err
+	}
+	if err := requireModelAndVoice(s, spec, env, " (voice ID)"); err != nil {
+		return err
+	}
+	s.provider = &elevenlabsProvider{apiKey: apiKey, baseURL: cmp.Or(endpoint, defaultElevenLabsBaseURL), client: client}
+	return nil
+}
+
+func initOpenAI(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	baseURL := cmp.Or(endpoint, s.baseURL, strings.TrimRight(env.Get(spec.BaseURLEnv), "/"))
+	apiKey := env.Get(spec.KeyEnv)
 	if baseURL == "" {
 		baseURL = defaultOpenAIBaseURL
 		if apiKey == "" {
-			return errors.New("openai TTS requires OPENAI_API_KEY (run: reel config set openai, or set a custom baseUrl)")
+			return fmt.Errorf("openai TTS requires %s (run: reel config set openai, or set a custom baseUrl)", spec.KeyEnv)
 		}
 	}
-	if s.model == "" {
-		s.model = env.Get("OPENAI_TTS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("openai TTS requires voice.model in scene YAML, OPENAI_TTS_MODEL, or reel config set openai")
-	}
-	if s.voice == "" {
-		return errors.New("openai TTS requires voice.voice in scene YAML")
+	if err := requireModelAndVoice(s, spec, env, ""); err != nil {
+		return err
 	}
 	s.baseURL = baseURL
 	s.provider = &openaiProvider{apiKey: apiKey, baseURL: baseURL, client: client}
+	return nil
+}
+
+func requireKey(spec provider.Spec, env Env) (string, error) {
+	apiKey := env.Get(spec.KeyEnv)
+	if apiKey == "" {
+		return "", fmt.Errorf("%s TTS requires %s (run: reel config set %s, or set in env/.env)", spec.Name, spec.KeyEnv, spec.Name)
+	}
+	return apiKey, nil
+}
+
+func requireModelAndVoice(s *Synthesizer, spec provider.Spec, env Env, voiceHint string) error {
+	if s.model == "" {
+		s.model = env.Get(spec.ModelEnv)
+	}
+	if s.model == "" {
+		return fmt.Errorf("%s TTS requires voice.model in scene YAML, %s, or reel config set %s", spec.Name, spec.ModelEnv, spec.Name)
+	}
+	if s.voice == "" {
+		return fmt.Errorf("%s TTS requires voice.voice%s in scene YAML", spec.Name, voiceHint)
+	}
 	return nil
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -24,15 +25,6 @@ type ProviderConfig struct {
 	APIKey  string `yaml:"api_key,omitempty"`
 	Model   string `yaml:"model,omitempty"`
 	BaseURL string `yaml:"base_url,omitempty"`
-}
-
-func IsValidProvider(name string) bool {
-	switch name {
-	case "gemini", "openai", "elevenlabs":
-		return true
-	default:
-		return false
-	}
 }
 
 func DefaultPath() (string, error) {
@@ -92,16 +84,17 @@ func (c *Config) Validate() error {
 		return nil
 	}
 	for name, p := range c.Providers {
-		if !IsValidProvider(name) {
-			return fmt.Errorf("unknown provider %q (expected gemini, openai, or elevenlabs)", name)
+		spec, ok := provider.LookupCloud(name)
+		if !ok {
+			return fmt.Errorf("unknown provider %q (expected %s)", name, provider.CloudNames(", "))
 		}
 		if p.BaseURL != "" {
-			if name != "openai" {
-				return fmt.Errorf("providers.%s.base_url is only supported for openai", name)
+			if !spec.HasBaseURL() {
+				return fmt.Errorf("providers.%s.base_url is only supported for %s", name, provider.BaseURLNames())
 			}
 			u, err := url.Parse(p.BaseURL)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				return fmt.Errorf("providers.openai.base_url must be a valid http:// or https:// URL")
+				return fmt.Errorf("providers.%s.base_url must be a valid http:// or https:// URL", name)
 			}
 		}
 	}

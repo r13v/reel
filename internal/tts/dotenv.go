@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/provider"
 )
 
 type Env struct {
@@ -78,22 +79,18 @@ func populateConfigEnv(cfg *config.Config, dst map[string]string) {
 		return
 	}
 	setIfNonEmpty := func(k, v string) {
-		if v != "" {
+		if k != "" && v != "" {
 			dst[k] = v
 		}
 	}
-	if g, ok := cfg.Providers["gemini"]; ok {
-		setIfNonEmpty("GEMINI_API_KEY", g.APIKey)
-		setIfNonEmpty("GEMINI_TTS_MODEL", g.Model)
-	}
-	if o, ok := cfg.Providers["openai"]; ok {
-		setIfNonEmpty("OPENAI_API_KEY", o.APIKey)
-		setIfNonEmpty("OPENAI_TTS_MODEL", o.Model)
-		setIfNonEmpty("OPENAI_BASE_URL", o.BaseURL)
-	}
-	if el, ok := cfg.Providers["elevenlabs"]; ok {
-		setIfNonEmpty("ELEVENLABS_API_KEY", el.APIKey)
-		setIfNonEmpty("ELEVENLABS_MODEL", el.Model)
+	for _, spec := range provider.All {
+		p, ok := cfg.Providers[spec.Name]
+		if !ok {
+			continue
+		}
+		setIfNonEmpty(spec.KeyEnv, p.APIKey)
+		setIfNonEmpty(spec.ModelEnv, p.Model)
+		setIfNonEmpty(spec.BaseURLEnv, p.BaseURL)
 	}
 }
 

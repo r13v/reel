@@ -7,10 +7,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/r13v/reel/internal/provider"
 )
 
 var (
-	validProviders = []string{"gemini", "elevenlabs", "openai", "say", "espeak"}
 	validCardKinds = []string{"title", "section", "end"}
 	validPositions = []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"}
 )
@@ -137,18 +138,19 @@ func validateVoice(v Voice, required bool) error {
 		}
 		return nil
 	}
-	if !slices.Contains(validProviders, v.Provider) {
-		return fmt.Errorf("unknown provider %q (valid: %s)", v.Provider, strings.Join(validProviders, ", "))
+	spec, ok := provider.Lookup(v.Provider)
+	if !ok {
+		return fmt.Errorf("unknown provider %q (valid: %s)", v.Provider, strings.Join(provider.Names(nil), ", "))
 	}
 	if v.BaseURL != "" {
-		if v.Provider != "openai" {
-			return fmt.Errorf("baseUrl is only supported for openai provider, not %q", v.Provider)
+		if !spec.HasBaseURL() {
+			return fmt.Errorf("baseUrl is only supported for %s provider, not %q", provider.BaseURLNames(), v.Provider)
 		}
 		if err := validateBaseURL(v.BaseURL, []string{"http", "https"}); err != nil {
 			return fmt.Errorf("baseUrl: %w", err)
 		}
 	}
-	if required && v.Provider != "say" && v.Provider != "espeak" && strings.TrimSpace(v.Voice) == "" {
+	if required && spec.Cloud() && strings.TrimSpace(v.Voice) == "" {
 		return fmt.Errorf("voice is required for provider %q", v.Provider)
 	}
 	return nil
