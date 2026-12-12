@@ -95,7 +95,7 @@ var reliabilityPages = map[string]string{
 			}, 300);
 		</script>
 	</body></html>`,
-	"/latealert": `<!doctype html><html><body><button>Ok</button><script>setTimeout(() => alert("Later"), 200)</script></body></html>`,
+	"/latealert": `<!doctype html><html><body><button>Ok</button><script>setTimeout(() => alert("Later"), 1500)</script></body></html>`,
 	"/blocked": `<!doctype html><html><body>
 		<button>Covered</button>
 		<div id="backdrop" class="modal-bg" style="position:fixed;inset:0"></div>
@@ -340,7 +340,7 @@ func TestPreviewChecksWhatRecordChecks(t *testing.T) {
 	ctx, sess, base := openReliabilitySession(t)
 
 	slide := &scene.Scene{URL: base + "/latealert", Beats: []scene.Beat{
-		{Card: &scene.Card{Kind: "title", Title: "Hi"}, Duration: &scene.Duration{Duration: 800 * time.Millisecond}},
+		{Card: &scene.Card{Kind: "title", Title: "Hi"}, Duration: &scene.Duration{Duration: 2500 * time.Millisecond}},
 	}}
 	if err := sess.PreviewScene(ctx, slide, nil); err == nil || !strings.Contains(err.Error(), `beat[0]: unexpected alert dialog: "Later"`) {
 		t.Fatalf("dialog during a slide beat: got %v", err)
