@@ -7,7 +7,7 @@
 Run `reel` for the command list and `reel config` for the config flags.
 
 - `reel preview` and `reel record` validate the YAML scene before launching Chrome or calling a TTS provider.
-- By default, `reel` uses the persistent Chrome profile at `~/.reel/chrome` so login cookies carry over from `reel browser` to `reel record`. Only one Chrome process may use that profile at a time. `reel` turns off the Chrome password manager in that profile, because its dialogs, such as "Change your password" after a login with a leaked test password, do not show in the video but take the next click. With `--attach`, turn off "Warn you if passwords are exposed" in the Chrome settings yourself.
+- By default, `reel` uses the persistent Chrome profile at `~/.reel/chrome`, so login cookies carry over from `reel browser` to `reel record`. Only one Chrome process can use that profile at a time. The Chrome password manager is off in that profile: its dialogs do not show in the video but take the next click. With `--attach`, turn off "Warn you if passwords are exposed" in the Chrome settings.
 - `--attach` connects to the user's running Chrome instance. Enable `chrome://inspect/#remote-debugging` once in Chrome, and keep the recorded tab active during `reel record --attach`.
 - Outputs in `<out>` (default `out/`):
   - `video.mp4` — 1920×1080 (or the device size, see "Device and Touch"), 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
@@ -83,7 +83,7 @@ Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#0
 
 - `clock: {start: <RFC 3339 time>}` sets the page clock before the first load of the scene `url`. The clock replaces `Date`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, and `performance.now` in each page. It starts at `start` and then runs at normal speed. Use it for dates and times that must be the same in each recording.
 - `auth` sets the login state before the first load of the scene `url`:
-  - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. Requests to other origins do not get them. The scene `url` must use `http` or `https`. A value can contain `${VAR}`. `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. If `VAR` is not set or is empty, the scene fails before Chrome starts. A header can send any of these variables to the origin, so run only scenes that you trust. `reel` does not print the header values. With `--attach`, the other tabs of that Chrome also get the headers on requests to the origin while `reel` runs.
+  - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. The scene `url` must use `http` or `https`. A value can contain `${VAR}`: `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. An unset or empty `VAR` fails the scene before Chrome starts. Run only scenes that you trust: a header can send any of these variables to the origin. With `--attach`, the other tabs of that Chrome also send the headers to the origin while `reel` runs.
   - `storageState` is a Playwright storage state file (`cookies` and `origins[].localStorage`). `reel` sets the cookies and the localStorage before the first load. Chrome keeps the cookies in its profile after the run: in `~/.reel/chrome`, or with `--attach`, in the profile of that Chrome. Do not commit the storage state file.
 
 ### Device and Touch
@@ -100,7 +100,7 @@ The device fields have the names and the meaning of the Playwright context optio
 
 ### Locators
 
-Every locator must match **exactly one visible element**, unless it sets `nth`, `first`, or `last`. An element is visible when it has a size and no `display: none`, `visibility: hidden`, or `hidden` on it or its parents. An element with `opacity: 0` is visible, because pages often put a transparent control, such as a styled checkbox, on top of its picture. So `wait: {hidden: true}` does not end when an element only fades to `opacity: 0`. Exception: `upload.into` matches an element that is in the page but can be hidden, because file inputs are often hidden behind a styled drop zone. If a locator matches 0 or more than 1 visible element, the step fails and `reel` prints the candidates. Input actions and `camera`/`callout` targets first wait up to 5s for a match. `expect` fails at once.
+Every locator must match **exactly one visible element**, unless it sets `nth`, `first`, or `last`. An element is visible when it has a size and no `display: none`, `visibility: hidden`, or `hidden` on it or its parents. `opacity: 0` counts as visible, as for a styled checkbox, so `wait: {hidden: true}` does not end on a fade to `opacity: 0`. `upload.into` can also match a hidden element. When the match count is not 1, the step fails and `reel` prints the candidates. Input actions and `camera`/`callout` targets wait up to 5s for a match.
 
 | Field | Example | Meaning |
 |---|---|---|
@@ -137,7 +137,7 @@ Each action item must set **exactly one** operation:
 - **Input**:
   - `click: <Locator>`
   - `click: {<inline Locator>, position: {rx: 0.65, ry: 0.4}, button: right, modifiers: [Shift, Cmd]}`
-    - `position` is a point inside the element, measured from its top-left corner. Use `{x, y}` in pixels of the element box as drawn on screen (after CSS transforms), or `{rx, ry}` as fractions of its width and height (from 0 up to, but not including, 1). Without `position`, the cursor goes to the center. When the point is outside the viewport, scroll the page first (for example with `scroll`). Use `rx`/`ry` on charts and sliders, so that the scene still works when the element width changes.
+    - `position` is a point in the element, from its top-left corner: `{x, y}` in screen pixels of the element box (after CSS transforms), or `{rx, ry}` as fractions of its width and height (0 ≤ value < 1). The default is the center. A point outside the viewport needs a `scroll` first. Use `rx`/`ry` on charts and sliders, so the scene still works when the element width changes.
     - `button`: `left` (default), `right`, or `middle`.
     - `modifiers`: `Shift`, `Ctrl`, `Alt` (or `Option`), `Meta` (or `Cmd`). The keystroke HUD shows them during the click.
   - `dblclick: <Locator>` (takes the same options as `click`)
@@ -145,14 +145,12 @@ Each action item must set **exactly one** operation:
   - `move: {x: 960, y: 540}` (viewport coordinates; to point at an element, use `hover`)
   - `type: {into: <Locator>, text: "Open work", clear: false, delay: 55ms}`. `clear: true` selects the current content and deletes it with `Backspace`, so React, Vue, and `contenteditable` elements see a real edit. `type` fails on a range, date, time, datetime-local, color, month, or week input: use `fill`.
   - `fill: {into: <Locator>, text: '{"query": "open"}'}` clears the field and inserts all of the text at once. Use it for long text, such as JSON or code. For a range, date, time, datetime-local, color, month, or week input, `fill` sets the value, such as `"70"` or `"2026-12-31"`, and fails if the input does not accept it.
-  - `check: <Locator>` and `uncheck: <Locator>` set a checkbox, a radio button, or an element with `role` `checkbox`, `switch`, `radio`, `menuitemcheckbox`, or `menuitemradio`. The locator can also match a `<label>` of the control. When the control already has the state, `reel` does not click it. After the click, `reel` waits up to 2s for the new state and fails if the state does not change. `uncheck` fails on a radio button: check another option instead. When a click is necessary and the control is disabled, the action fails.
+  - `check: <Locator>` and `uncheck: <Locator>` set a checkbox, a radio button, or an element with `role` `checkbox`, `switch`, `radio`, `menuitemcheckbox`, or `menuitemradio`. The locator can also match a `<label>` of the control. `reel` clicks only when the state differs, then waits up to 2s for the new state. The action fails when the state does not change, when the control is disabled and needs a click, and on `uncheck` of a radio button (check another option instead).
   - `key: Enter` (or `Escape`, `Tab`, `Shift+Tab`, `Cmd+K`, `Ctrl+A`, `ArrowDown`, etc. — displays keystroke HUD). Editing shortcuts follow the OS Chrome runs on: `Cmd+A`/`C`/`X`/`V`/`Z` on macOS, `Ctrl+…` on Linux
   - `select: {in: <Locator>, value: open}` or `{in: <Locator>, label: Open}`
   - `drag: {from: <Locator>, to: <Locator>}` or `drag: {from: <Locator>, position: {rx: 0.5, ry: 0.5}, dx: -200, dy: 120}`
-    - `reel` presses the mouse on `from` (at `position`, or at the center), moves to the center of `to` or by `dx`/`dy` pixels, and releases.
-    - When `to` is outside the viewport, `reel` scrolls it into view after the drag starts.
-    - The end point of `dx`/`dy` must be in the viewport.
-    - Chrome starts a native HTML5 drag and drop when `from` is `draggable="true"`, so the same action works for pointer-based and HTML5 lists.
+    - `reel` presses on `from` (at `position` or the center), moves to the center of `to` or by `dx`/`dy` pixels, and releases. A `to` outside the viewport scrolls into view after the drag starts. The `dx`/`dy` end point must be in the viewport.
+    - A `draggable="true"` `from` starts a native HTML5 drag, so one action works for pointer-based and HTML5 lists.
   - `scroll: {target: <Locator>, x: 0, y: 300}` (or window scroll `{y: 400}`)
   - `wheel: {<inline Locator>, position: {rx: 0.5, ry: 0.5}, dy: -360}` turns the mouse wheel over the element, or at the cursor when the action has no locator. Use `wheel` for maps, zoomable charts, and other elements that read wheel events. `scroll` does not send wheel events.
   - `upload: {into: <Locator>, files: [fixtures/sample.png]}` (`into` can be a hidden `<input type="file">`; a `role` locator does not find hidden elements, so use another anchor, such as `testid`, `label`, or `css`)
@@ -161,7 +159,7 @@ Each action item must set **exactly one** operation:
   - The locator matches exactly one visible element, or `nth`, `first`, or `last` selects one.
   - The element is not disabled and not `aria-disabled="true"` (`click`, `dblclick`, `type`, `fill`, `select`).
   - The element is not read-only and not `aria-readonly="true"` (`fill`).
-  - The target point (the center, or `position`) does not move for two animation frames, and no other element covers that point (`click`, `dblclick`, `hover`, `type`, `fill`, `check`, `uncheck`, `select`, `drag.from`, and `wheel` with a locator). For `drag.to`, the element must only be visible. An animation that keeps the point in place, such as a pulse around the center, does not stop the action. When a fixed or sticky bar, such as a header, covers the point but not the center of the view, `reel` scrolls the element to the center. An element inside such a bar is not scrolled.
+  - The target point (the center, or `position`) does not move for two animation frames, and no other element covers it (`click`, `dblclick`, `hover`, `type`, `fill`, `check`, `uncheck`, `select`, `drag.from`, and `wheel` with a locator; `drag.to` must only be visible). A pulse around a still point does not stop the action. When a fixed or sticky bar covers the point but not the center of the view, `reel` scrolls the element to the center, unless the element is inside that bar.
 
   If the time ends, the action fails with the last failed condition, for example `is covered by <div#backdrop>`. For longer loads, use `wait`.
 - **Waiting & Assertions**:
@@ -222,13 +220,7 @@ Each action item must set **exactly one** operation:
 
 `reel` caches synthesized audio and rendered beat clips by content hash under `~/Library/Caches/reel/` (macOS) or `~/.cache/reel/` (Linux). Re-running `reel record` rebuilds only changed beats.
 
-### Voices by Provider
-
-- `gemini`: multilingual prebuilt voices (`Kore`, `Puck`, `Charon`, `Fenrir`, `Aoede`, `Zephyr`, `Leda`, `Orus`) speak the language of `say` automatically; models include `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts`.
-- `openai`: `alloy`, `ash`, `coral`, `echo`, `fable`, `nova`, `onyx`, `sage`, `shimmer` (or server-specific voices when using a custom `baseUrl` such as Kokoro).
-- `elevenlabs`: set `voice` to a voice ID from your account and pair it with a multilingual model (for example `eleven_multilingual_v2`).
-- `say`: macOS system voices; list installed voices with `say -v '?'` (omit `voice` to use the system default).
-- `espeak`: `espeak-ng` voices (for example `en`, `ru`); list installed voices with `espeak-ng --voices` (omit `voice` to use the default).
+For the voice names of each provider, read `reel skill references/voices.md`.
 
 ## Pacing, Camera & Review Rules
 
@@ -243,61 +235,7 @@ Each action item must set **exactly one** operation:
    - Visually inspect `out/review/sheet.png` and `out/review/beats/` to confirm cursor, click ring, typing, key HUD, callouts, and framing look right.
 
 8. **When a step fails, read `<out>/fail/report.md`**: `reel preview` and `reel record` write `screenshot.png` and `report.md` to `<out>/fail/` (`out/fail/` by default). The report gives the error, the page URL, and the recent console errors, uncaught exceptions, and failed HTTP responses. Each run deletes the old report first.
+
 ## Working With the User
 
-Ask only questions whose answer changes the video. Stop at most twice per video: for the plan and for the script. Decide all other points yourself and list them in one line.
-
-### Non-Interactive Runs
-
-A run is non-interactive when one of these is true:
-
-- The `CI` environment variable is set.
-- The host cannot get a reply from the user (for example, a headless `claude -p` run).
-- The user told you to proceed without questions.
-
-In a non-interactive run:
-
-1. Do not stop for questions. Take each recommended option.
-2. Select the voice: `voice.provider` from the scene; if not set, a cloud provider that `reel status` shows as `ready`; if none, `say` or `espeak` when `reel status` shows it as `ready`.
-3. List the decisions you took in the final output (for example, the PR comment, the job log, or the chat reply).
-
-### Stop 1: Plan
-
-If the user did not say what the video must show, ask only that and wait for the reply.
-
-Read the PR, feature, or task and run `reel status`. Then send one message with at most two questions:
-
-- **Video angle.** Ask only when the change can be shown in really different ways. Give 2–3 options that differ in what the viewer sees: for example, before → after on one real flow, a tour of each new control, a bug reproduction and then the fix, with or without a `diff` slide. For each option, give one line: what the viewer sees and the approximate length.
-- **Voice.** Ask only when `reel status` shows a cloud provider as `ready`:
-  - **A: Local only** (`say`/`espeak`). Free, robotic.
-  - **B: Local draft, then cloud.** The user reviews the script and pacing with the free voice; the cloud voice is paid for once. Recommend B for a new scene.
-  - **C: Cloud only.** One pass. Recommend C for a scene that the user already reviewed.
-
-  If no cloud provider is `ready`, do not ask. Use `say` or `espeak` (whichever is `ready`) and tell the user in one line that `reel config set gemini` gives a better voice.
-
-After the questions, list your defaults in one line. Use this format:
-
-```md
-❓ **Q1 — Video angle**: <the decision>
-
-- **A: <option>**: <what the viewer sees, ~length>
-- **B: <option>**: <what the viewer sees, ~length>
-
-➡️ **Recommend A**: <the reason for this video>
-
----
-
-❓ **Q2 — Voice**: ...
-
-I will take: <defaults, e.g. narration in English, chapters Intro/Before/After>. Reply "ok" to accept all recommendations, or name an option.
-```
-
-Ask in the chat, not with a host question tool. A question tool shortens the options and hides the reason for the recommendation. A reply of "ok" or "yes" accepts all recommendations and defaults.
-
-### Stop 2: Script Review
-
-1. Write the scene. Check it with `reel preview`.
-2. For voice option B, set `voice.provider` to `say` or `espeak` and run `reel record`. For the final record, set the cloud provider and its `voice`.
-3. Show the script as a numbered list with one line per beat: the chapter, the `say` text, and the action on screen. Give the path to `scene.yaml` and to the draft `video.mp4`, if it exists.
-4. Wait for the reply. The user can accept, send beat numbers with new text, or edit `scene.yaml` directly. "ok" means: record the final version.
-5. Read `scene.yaml` again before the final `reel record`. The user can have changed it.
+Before you write a scene for the user, read `reel skill references/working-with-user.md`. It says which questions to ask, where to stop for the reply, and what to do in a run without a user, such as CI.

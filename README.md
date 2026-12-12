@@ -141,6 +141,7 @@ reel status                             # check Chrome, ffmpeg, profile, config,
 reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
 reel update                             # update reel (Homebrew Cask or install.sh)
 reel skill                              # print full LLM-agent guide (SKILL.md)
+reel skill references/voices.md         # print a reference that SKILL.md points to
 reel browser [url]                      # open ~/.reel/chrome visibly for login/setup
 reel preview [--attach] [--out <dir>] <scene.yaml>
                                         # visible browser preview without TTS or recording

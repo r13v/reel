@@ -36,7 +36,7 @@ Usage:
   reel config theme [flags]               Customize default accent/background/text colors
   reel config path                        Print config file path
   reel update                             Update reel to the latest release
-  reel skill                              Print the full agent guide (SKILL.md)
+  reel skill [references/<name>.md]      Print the agent guide (SKILL.md), or a reference it points to
   reel preview [--attach] [--out <dir>] <scene.yaml>
                                           Run scene visibly in Chrome (no TTS, no recording)
   reel record [--attach] [--out <dir>] <scene.yaml>
@@ -83,11 +83,20 @@ func run(args []string, stdout io.Writer) error {
 		}
 		return runUpdate(ctx, exe, os.Getenv("REEL_RELEASE_BASE_URL"), execCmd, os.Stdin, stdout, os.Stderr)
 	case "skill":
-		if len(args) > 1 {
-			return fmt.Errorf("skill takes no arguments")
+		switch len(args) {
+		case 1:
+			_, err := fmt.Fprint(stdout, skill.Markdown)
+			return err
+		case 2:
+			ref, err := skill.Reference(args[1])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprint(stdout, ref)
+			return err
+		default:
+			return fmt.Errorf("usage: reel skill [references/<name>.md]")
 		}
-		_, err := fmt.Fprint(stdout, skill.Markdown)
-		return err
 	case "preview":
 		return runPreview(ctx, args[1:])
 	case "record":
