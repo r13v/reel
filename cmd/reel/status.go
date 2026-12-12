@@ -13,6 +13,7 @@ import (
 	"github.com/r13v/reel/internal/browser"
 	"github.com/r13v/reel/internal/config"
 	"github.com/r13v/reel/internal/ff"
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/tts"
 )
 
@@ -120,9 +121,11 @@ func writeTTSStatus(stdout io.Writer) {
 		fmt.Fprintf(stdout, "  error loading env/config: %v\n", envErr)
 	}
 
-	writeCloudProviderStatus(stdout, "gemini", "GEMINI_API_KEY", "GEMINI_TTS_MODEL", env)
-	writeOpenAIStatus(stdout, env)
-	writeCloudProviderStatus(stdout, "elevenlabs", "ELEVENLABS_API_KEY", "ELEVENLABS_MODEL", env)
+	for _, spec := range provider.All {
+		if spec.Cloud() {
+			writeCloudProviderStatus(stdout, spec, env)
+		}
+	}
 
 	if runtime.GOOS == "darwin" {
 		fmt.Fprintln(stdout, "  say:        ready (macOS /usr/bin/say)")
@@ -137,21 +140,11 @@ func writeTTSStatus(stdout io.Writer) {
 	}
 }
 
-func writeCloudProviderStatus(stdout io.Writer, provider, keyVar, modelVar string, env tts.Env) {
-	keySrc := env.Source(keyVar)
-	if keySrc == "" {
-		fmt.Fprintf(stdout, "  %-11s not configured (run: reel config set %s)\n", provider+":", provider)
-		return
-	}
-	modelDesc := formatModelStatus(provider, env.Get(modelVar))
-	fmt.Fprintf(stdout, "  %-11s ready (key: %s, model: %s)\n", provider+":", keySrc, modelDesc)
-}
-
-func writeOpenAIStatus(stdout io.Writer, env tts.Env) {
-	keySrc := env.Source("OPENAI_API_KEY")
-	baseURL := env.Get("OPENAI_BASE_URL")
+func writeCloudProviderStatus(stdout io.Writer, spec provider.Spec, env tts.Env) {
+	keySrc := env.Source(spec.KeyEnv)
+	baseURL := env.Get(spec.BaseURLEnv)
 	if keySrc == "" && baseURL == "" {
-		fmt.Fprintln(stdout, "  openai:     not configured (run: reel config set openai)")
+		fmt.Fprintf(stdout, "  %-11s not configured (run: reel config set %s)\n", spec.Name+":", spec.Name)
 		return
 	}
 	var parts []string
@@ -161,8 +154,8 @@ func writeOpenAIStatus(stdout io.Writer, env tts.Env) {
 	if baseURL != "" {
 		parts = append(parts, "base_url: "+baseURL)
 	}
-	parts = append(parts, "model: "+formatModelStatus("openai", env.Get("OPENAI_TTS_MODEL")))
-	fmt.Fprintf(stdout, "  openai:     ready (%s)\n", strings.Join(parts, ", "))
+	parts = append(parts, "model: "+formatModelStatus(spec.Name, env.Get(spec.ModelEnv)))
+	fmt.Fprintf(stdout, "  %-11s ready (%s)\n", spec.Name+":", strings.Join(parts, ", "))
 }
 
 func formatModelStatus(provider, model string) string {

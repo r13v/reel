@@ -1,4 +1,4 @@
-package main
+package record
 
 import (
 	"fmt"
@@ -14,8 +14,6 @@ import (
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// sceneAuth resolves the auth of sc for the browser: each ${VAR} in a header value comes from
-// the environment or .env, and the storage state file is read.
 func sceneAuth(sc *scene.Scene) (*browser.Auth, error) {
 	if sc.Auth == nil {
 		return nil, nil

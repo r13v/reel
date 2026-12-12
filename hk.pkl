@@ -7,6 +7,11 @@ local checks = new Mapping<String, Step> {
   ["golangci-lint"] = (Builtins.golangci_lint) {
     glob = List("**/*.go", ".golangci.yml", "go.mod")
   }
+  // Go code has no comments; only directives such as //go: and //nolint: stay.
+  ["no-comments"] {
+    glob = List("**/*.go")
+    check = "go run ./scripts/nocomment {{files}}"
+  }
   // Secrets in files.
   ["betterleaks"] = (Builtins.betterleaks) {
     exclude = List("out/**", "internal/ff/bin/**", "site/*.mp4", "site/*.jpg", "site/*.png")

@@ -19,13 +19,11 @@ var (
 	errExtract  error
 )
 
-// Result holds stdout and stderr from an ffmpeg invocation.
 type Result struct {
 	Stdout string
 	Stderr string
 }
 
-// Path extracts the embedded ffmpeg binary once into UserCacheDir/reel/ and returns its path.
 func Path() (string, error) {
 	extractOnce.Do(func() {
 		extractPath, errExtract = extractBinary()
@@ -82,7 +80,6 @@ func extractBinary() (string, error) {
 	return target, nil
 }
 
-// Run executes the embedded ffmpeg with the given arguments.
 func Run(ctx context.Context, args ...string) (Result, error) {
 	bin, err := Path()
 	if err != nil {

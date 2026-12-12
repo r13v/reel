@@ -10,15 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
-// The kitchen-sink fixture in testdata/kitchensink repeats the mechanics of real web apps
-// in vanilla JS: portals, controlled widgets, rerenders, sticky bars, canvas hit-testing,
-// pointer drags, SPA routing, and token auth. Each test opens one route in its own session.
-
-// openKitchenSink serves the fixture: /<route> and /<route>/... serve <route>.html, and
-// /api/login and /api/data repeat a token login.
 func openKitchenSink(t *testing.T) (context.Context, *Session, string) {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -53,7 +48,6 @@ type kitchenCase struct {
 	actions []scene.Action
 }
 
-// runKitchenCases opens page before each case and runs its actions.
 func runKitchenCases(ctx context.Context, t *testing.T, sess *Session, page string, cases []kitchenCase) {
 	t.Helper()
 	for _, tc := range cases {
@@ -156,7 +150,6 @@ func TestKitchenSinkForms(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want an error with %q", err, tc.want)
 			}
-			// The input keeps its value, and the page gets no events.
 			if err := runActions(ctx, sess, scene.Action{Expect: &scene.ExpectAction{Locator: scene.Locator{Label: tc.label}, Value: &tc.keep}}, expectOut("-")); err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +197,6 @@ func TestKitchenSinkFlaky(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "is covered by <div#late>") {
 			t.Fatalf("got %v", err)
 		}
-		// Scrolling does not help when the backdrop covers the whole view.
 		if err := runActions(ctx, sess, scene.Action{JS: `if (scrollY !== window.at) throw new Error("scrolled from " + window.at + " to " + scrollY)`}); err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +216,6 @@ func TestKitchenSinkCharts(t *testing.T) {
 			expectOut("zoom 100-300"),
 		}},
 		{"click a point of a canvas chart", []scene.Action{
-			// Point 3 is at x = 25 + 3*50, y = 100 + 60*sin(3).
 			{Click: &scene.PointerAction{Locator: series, Position: at(175, 108)}},
 			expectOut("point 3"),
 		}},
@@ -238,10 +229,8 @@ func TestKitchenSinkMap(t *testing.T) {
 		{"pan, zoom, and click a marker", []scene.Action{
 			{Drag: &scene.DragAction{From: m, Position: at(300, 200), DX: 100, DY: 50}},
 			expectOut("view 100,50 x1"),
-			// Zoom by 2 around (200, 130): the view moves to 200 - (200-100)*2, 130 - (130-50)*2.
 			{Wheel: &scene.WheelAction{Locator: m, Position: at(200, 130), DY: -100}},
 			expectOut("view 0,-30 x2"),
-			// Cafe is at world (100, 80), now at (100*2 + 0, 80*2 - 30).
 			{Click: &scene.PointerAction{Locator: m, Position: at(200, 130)}},
 			expectOut("marker Cafe"),
 		}},
@@ -319,15 +308,12 @@ func TestKitchenSinkBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sess.Release(el)
-		// The outer frame is at (400, 150) behind a 4 px border and scrolled down by 300 px;
-		// the inner frame is 400 px into it, and the button 100 px into the inner frame.
-		want := Rect{X: 400 + 4 + 30, Y: 150 + 4 + 400 - 300 + 100, W: el.Rect.W, H: el.Rect.H}
-		for name, got := range map[string]*Rect{"zoom": caps[0].ZoomRect, "callout": caps[0].CalloutRect} {
+		want := media.Rect{X: 400 + 4 + 30, Y: 150 + 4 + 400 - 300 + 100, W: el.Rect.W, H: el.Rect.H}
+		for name, got := range map[string]*media.Rect{"zoom": caps[0].ZoomRect, "callout": caps[0].CalloutRect} {
 			if got == nil || *got != want {
 				t.Errorf("%s rect = %+v, want %+v", name, got, want)
 			}
 		}
-		// The button is visible: a click reaches it through both frames.
 		if err := runActions(ctx, sess, scene.Action{Click: &scene.PointerAction{Locator: pay}}, expectOut("paid")); err != nil {
 			t.Fatal(err)
 		}

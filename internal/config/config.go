@@ -12,33 +12,21 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Config holds user-level reel settings persisted in ~/.reel/config.yaml (0600).
 type Config struct {
 	Providers map[string]ProviderConfig `yaml:"providers,omitempty"`
 	Theme     scene.Theme               `yaml:"theme,omitempty"`
 }
 
-// ProviderConfig holds credentials and defaults for a single cloud/API TTS provider.
 type ProviderConfig struct {
 	APIKey  string `yaml:"api_key,omitempty"`
 	Model   string `yaml:"model,omitempty"`
 	BaseURL string `yaml:"base_url,omitempty"`
 }
 
-// IsValidProvider reports whether name is a configurable API TTS provider.
-func IsValidProvider(name string) bool {
-	switch name {
-	case "gemini", "openai", "elevenlabs":
-		return true
-	default:
-		return false
-	}
-}
-
-// DefaultPath returns REEL_CONFIG_PATH if set, otherwise ~/.reel/config.yaml.
 func DefaultPath() (string, error) {
 	if custom := strings.TrimSpace(os.Getenv("REEL_CONFIG_PATH")); custom != "" {
 		return custom, nil
@@ -50,8 +38,6 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".reel", "config.yaml"), nil
 }
 
-// Load reads and strictly validates a reel config file.
-// If the file does not exist, it returns an empty Config, exists=false, and nil error.
 func Load(path string) (*Config, bool, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -93,29 +79,28 @@ func Load(path string) (*Config, bool, error) {
 	return &cfg, true, nil
 }
 
-// Validate checks provider names, field constraints, and theme hex colors.
 func (c *Config) Validate() error {
 	if c == nil {
 		return nil
 	}
 	for name, p := range c.Providers {
-		if !IsValidProvider(name) {
-			return fmt.Errorf("unknown provider %q (expected gemini, openai, or elevenlabs)", name)
+		spec, ok := provider.LookupCloud(name)
+		if !ok {
+			return fmt.Errorf("unknown provider %q (expected %s)", name, provider.CloudNames(", "))
 		}
 		if p.BaseURL != "" {
-			if name != "openai" {
-				return fmt.Errorf("providers.%s.base_url is only supported for openai", name)
+			if !spec.HasBaseURL() {
+				return fmt.Errorf("providers.%s.base_url is only supported for %s", name, provider.BaseURLNames())
 			}
 			u, err := url.Parse(p.BaseURL)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				return fmt.Errorf("providers.openai.base_url must be a valid http:// or https:// URL")
+				return fmt.Errorf("providers.%s.base_url must be a valid http:// or https:// URL", name)
 			}
 		}
 	}
 	return c.Theme.Validate()
 }
 
-// Save validates and atomically writes cfg to path with 0700 parent dir and 0600 file mode.
 func Save(path string, cfg *Config) error {
 	if cfg == nil {
 		cfg = &Config{}
@@ -184,7 +169,6 @@ func Save(path string, cfg *Config) error {
 	return nil
 }
 
-// CheckPermissions inspects an existing config file's mode and reports whether any group/other bits are set.
 func CheckPermissions(path string) (os.FileMode, bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {

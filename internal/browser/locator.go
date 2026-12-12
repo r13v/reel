@@ -15,40 +15,24 @@ import (
 	"github.com/chromedp/cdproto/dom"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Rect is a viewport-relative bounding rectangle in CSS pixels of the page. For an element in
-// a frame, it is relative to the top-level viewport.
-type Rect struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
-}
-
-// Point is a point in top-level viewport coordinates.
 type Point struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
 
-// Center returns the midpoint of the rectangle.
-func (r Rect) Center() (float64, float64) {
-	return r.X + r.W/2, r.Y + r.H/2
-}
-
-// Element represents a uniquely resolved visible DOM element.
 type Element struct {
 	ObjectID cdpruntime.RemoteObjectID
-	Rect     Rect
-	Point    Point // where the cursor goes; set by the actionability check
+	Rect     media.Rect
+	Point    Point
 	Tag      string
 	Desc     string
 	group    string
 }
 
-// Release frees the remote object handles associated with this element resolution.
 func (s *Session) Release(el *Element) {
 	if el == nil || el.group == "" {
 		return
@@ -59,9 +43,9 @@ func (s *Session) Release(el *Element) {
 }
 
 type candidateMeta struct {
-	Rect Rect   `json:"rect"`
-	Tag  string `json:"tag"`
-	Desc string `json:"desc"`
+	Rect media.Rect `json:"rect"`
+	Tag  string     `json:"tag"`
+	Desc string     `json:"desc"`
 }
 
 type resolvedCandidate struct {
@@ -78,14 +62,10 @@ func nextObjectGroup() string {
 	return fmt.Sprintf("reel-loc-%d", locGroupSeq.Add(1))
 }
 
-// Resolve locates exactly one visible element matching loc, or fails with candidate details.
 func (s *Session) Resolve(ctx context.Context, loc scene.Locator) (*Element, error) {
 	return s.resolve(ctx, loc, false)
 }
 
-// resolve locates exactly one element matching loc. With attached, the element (and the
-// within container) must be in the document but need not be visible, as a styled-away
-// <input type="file"> is. Otherwise it must be visible.
 func (s *Session) resolve(ctx context.Context, loc scene.Locator, attached bool) (*Element, error) {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
@@ -101,7 +81,6 @@ func (s *Session) resolve(ctx context.Context, loc scene.Locator, attached bool)
 	return el, nil
 }
 
-// ResolveAllCount returns the number of visible elements currently matching loc (used for hidden/wait checks).
 func (s *Session) ResolveAllCount(ctx context.Context, loc scene.Locator) (int, error) {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
@@ -118,7 +97,6 @@ func (s *Session) ResolveAllCount(ctx context.Context, loc scene.Locator) (int, 
 	return len(cands), err
 }
 
-// resolveIn locates exactly one element matching loc inside base (the top document when empty).
 func (s *Session) resolveIn(callCtx context.Context, base cdpruntime.RemoteObjectID, loc scene.Locator, group string, attached bool) (*Element, error) {
 	cands, err := s.candidates(callCtx, base, loc, group, attached)
 	if err != nil {
@@ -141,7 +119,6 @@ func (s *Session) resolveIn(callCtx context.Context, base cdpruntime.RemoteObjec
 	}, nil
 }
 
-// candidates returns every element inside base that matches loc, in document order.
 func (s *Session) candidates(callCtx context.Context, base cdpruntime.RemoteObjectID, loc scene.Locator, group string, attached bool) ([]resolvedCandidate, error) {
 	root, err := s.scopeRoot(callCtx, base, loc, group, attached)
 	if err != nil {
@@ -169,8 +146,6 @@ func (s *Session) candidates(callCtx context.Context, base cdpruntime.RemoteObje
 	return kept, nil
 }
 
-// scopeRoot returns the node that loc searches in: base (the top document when empty), then
-// the document of the loc.Frame iframe, then the loc.Within element.
 func (s *Session) scopeRoot(callCtx context.Context, base cdpruntime.RemoteObjectID, loc scene.Locator, group string, attached bool) (cdpruntime.RemoteObjectID, error) {
 	root := base
 	if root == "" {
@@ -206,8 +181,6 @@ func (s *Session) scopeRoot(callCtx context.Context, base cdpruntime.RemoteObjec
 	return root, nil
 }
 
-// frameDocument returns the document of the iframe el, in the JavaScript world of the frame, so
-// the elements found in it and the accessibility nodes of the frame share one world.
 func (s *Session) frameDocument(callCtx context.Context, el *Element, frameLoc scene.Locator, group string) (cdpruntime.RemoteObjectID, error) {
 	byValue := true
 	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
@@ -286,7 +259,6 @@ func (s *Session) queryByDOM(callCtx context.Context, rootID cdpruntime.RemoteOb
 	return s.queryCandidates(callCtx, rootID, jsQueryDOMCandidates, args, loc, group)
 }
 
-// queryCandidates calls fn on the root with args. fn returns an array of the matching elements.
 func (s *Session) queryCandidates(callCtx context.Context, rootID cdpruntime.RemoteObjectID, fn string, args []*cdpruntime.CallArgument, loc scene.Locator, group string) ([]resolvedCandidate, error) {
 	arrRes, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            rootID,
@@ -331,14 +303,13 @@ func (s *Session) queryCandidates(callCtx context.Context, rootID cdpruntime.Rem
 	for _, p := range props.Result {
 		i, err := strconv.Atoi(p.Name)
 		if err != nil {
-			continue // not an index, such as length
+			continue
 		}
 		out[i] = resolvedCandidate{objectID: p.Value.ObjectID, meta: metas[i]}
 	}
 	return out, nil
 }
 
-// exceptionText returns the message of a page exception, such as an invalid regular expression.
 func exceptionText(d *cdpruntime.ExceptionDetails) string {
 	if d.Exception != nil && d.Exception.Description != "" {
 		return strings.SplitN(d.Exception.Description, "\n", 2)[0]
@@ -352,11 +323,8 @@ func exceptionText(d *cdpruntime.ExceptionDetails) string {
 	return d.Text
 }
 
-// patternRE is the /pattern/flags form of a regular expression in a locator text value. It
-// must stay equal to jsPattern.
 var patternRE = regexp.MustCompile(`(?s)^/(.+)/([dimsuv]*)$`)
 
-// isPattern reports whether a locator text value is a /pattern/flags regular expression.
 func isPattern(v string) bool {
 	return patternRE.MatchString(v)
 }
@@ -462,19 +430,15 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-// RefreshRect scrolls el into view if outside the viewport and returns its fresh bounding rect in
-// CSS pixels of the page, the coordinates of input events.
-func (s *Session) RefreshRect(el *Element) (Rect, error) {
+func (s *Session) RefreshRect(el *Element) (media.Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return viewRect(this); }`)
 }
 
-// ScreenRect is RefreshRect in CSS pixels of the screen, the coordinates of the video overlays.
-// They differ from the page when a mobile page is zoomed.
-func (s *Session) ScreenRect(el *Element) (Rect, error) {
+func (s *Session) ScreenRect(el *Element) (media.Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return toScreen(viewRect(this)); }`)
 }
 
-func (s *Session) measure(el *Element, fn string) (Rect, error) {
+func (s *Session) measure(el *Element, fn string) (media.Rect, error) {
 	retByVal := true
 	res, err := call(s.ctx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID:            el.ObjectID,
@@ -482,22 +446,19 @@ func (s *Session) measure(el *Element, fn string) (Rect, error) {
 		ReturnByValue:       &retByVal,
 	})
 	if err != nil {
-		return Rect{}, fmt.Errorf("measure element rect: %w", err)
+		return media.Rect{}, fmt.Errorf("measure element rect: %w", err)
 	}
 	if res.ExceptionDetails != nil {
-		return Rect{}, fmt.Errorf("measure element rect: %s", res.ExceptionDetails.Text)
+		return media.Rect{}, fmt.Errorf("measure element rect: %s", res.ExceptionDetails.Text)
 	}
-	var rect Rect
+	var rect media.Rect
 	if err := json.Unmarshal(res.Result.Value, &rect); err != nil {
-		return Rect{}, err
+		return media.Rect{}, err
 	}
 	el.Rect = rect
 	return rect, nil
 }
 
-// jsViewRect defines frameOffset(f), the position of the content box of iframe f in its own
-// viewport, viewRect(el), the bounding rect of el in the top-level viewport, and toScreen(r), a rect of
-// the top-level viewport on the screen.
 const jsViewRect = `
 const frameOffset = (f) => {
 	const fr = f.getBoundingClientRect();
@@ -522,8 +483,6 @@ const toScreen = (r) => {
 };
 `
 
-// jsScrollIntoViewIfOutside centers this element in the view when part of it is outside the
-// viewport of its own frame or of any frame around it. It needs jsViewRect.
 const jsScrollIntoViewIfOutside = `
 	{
 		const r = this.getBoundingClientRect();
@@ -541,7 +500,6 @@ const jsScrollIntoViewIfOutside = `
 	}
 `
 
-// jsFrameProblem returns why reel cannot enter this element as a frame, or an empty string.
 const jsFrameProblem = `function() {
 	if (this.tagName !== 'IFRAME' && this.tagName !== 'FRAME') {
 		return 'matched <' + this.tagName.toLowerCase() + '>, not an <iframe>';
@@ -550,8 +508,6 @@ const jsFrameProblem = `function() {
 	return 'is cross-origin or sandboxed without allow-same-origin' + (this.src ? ' (' + this.src + ')' : '') + '; reel can enter only same-origin frames';
 }`
 
-// jsPattern is the /pattern/flags form of a regular expression in a locator text value. The
-// flags exclude g and y, which make RegExp.test keep state between calls.
 const jsPattern = `/^\/(.+)\/([dimsuv]*)$/s`
 
 const jsLocatorHelpers = jsViewRect + `
@@ -645,14 +601,10 @@ if (spec.Alt) attr('img, area, input[type=image]', 'alt', spec.Alt);
 const matches = (el, name) => el.nodeType === 1 && el !== this && tests.every(t => t(el, name)) && shown(el);
 `
 
-// jsFilterRoleCandidates returns the elements of the accessibility nodes that match spec.
-// names holds the accessible name of each element.
 const jsFilterRoleCandidates = `function(spec, attached, names, ...els) {` + jsLocatorHelpers + `
 	return els.filter((el, i) => matches(el, names[i]));
 }`
 
-// jsQueryDOMCandidates returns the elements under this root (a document or an element) that
-// match spec, in document order. It searches open shadow roots too, except with XPath.
 const jsQueryDOMCandidates = `function(spec, attached) {` + jsLocatorHelpers + `
 	const root = this;
 	if (spec.XPath) {

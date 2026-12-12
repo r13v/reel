@@ -2,6 +2,7 @@ package tts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -17,17 +18,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
-// PCM holds raw signed 16-bit little-endian interleaved PCM audio.
 type PCM struct {
 	SampleRate int
 	Channels   int
 	Data       []byte
 }
 
-// Duration returns the exact audio duration.
 func (p PCM) Duration() time.Duration {
 	if p.SampleRate <= 0 || p.Channels <= 0 {
 		return 0
@@ -36,7 +36,6 @@ func (p PCM) Duration() time.Duration {
 	return time.Duration(float64(len(p.Data)) / bytesPerSec * float64(time.Second))
 }
 
-// Validate checks that PCM parameters and sample alignment are valid.
 func (p PCM) Validate() error {
 	if p.SampleRate <= 0 {
 		return fmt.Errorf("invalid PCM sample rate: %d", p.SampleRate)
@@ -54,7 +53,6 @@ func (p PCM) Validate() error {
 	return nil
 }
 
-// Request is the uniform input for every TTS provider.
 type Request struct {
 	Text  string
 	Voice string
@@ -62,19 +60,16 @@ type Request struct {
 	Style string
 }
 
-// Provider synthesizes a single narration line to raw 16-bit LE PCM.
 type Provider interface {
 	Synthesize(ctx context.Context, req Request) (PCM, error)
 }
 
-// Result is returned by Synthesizer.Synthesize with cache metadata.
 type Result struct {
 	PCM       PCM
 	CachePath string
 	Cached    bool
 }
 
-// Synthesizer resolves a configured TTS provider and caches WAV outputs by content hash.
 type Synthesizer struct {
 	providerName string
 	voice        string
@@ -85,7 +80,6 @@ type Synthesizer struct {
 	provider     Provider
 }
 
-// Option customizes Synthesizer construction (primarily for tests).
 type Option func(*synthConfig)
 
 type synthConfig struct {
@@ -93,18 +87,14 @@ type synthConfig struct {
 	endpoint string
 }
 
-// WithCacheDir overrides the default UserCacheDir/reel/tts directory.
 func WithCacheDir(dir string) Option {
 	return func(c *synthConfig) { c.cacheDir = dir }
 }
 
-// WithEndpoint overrides the API base URL for testing provider implementations.
 func WithEndpoint(url string) Option {
 	return func(c *synthConfig) { c.endpoint = strings.TrimRight(url, "/") }
 }
 
-// NewSynthesizer builds and validates a TTS synthesizer from scene voice config and env.
-// Missing credentials or model IDs fail immediately.
 func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, error) {
 	var sc synthConfig
 	for _, opt := range opts {
@@ -130,106 +120,105 @@ func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, err
 		cacheDir:     cacheDir,
 	}
 
-	var err error
-	switch cfg.Provider {
-	case "say":
-		if runtime.GOOS != "darwin" {
-			return nil, errors.New("say TTS provider is macOS-only (on Linux use espeak, gemini, openai, or elevenlabs)")
-		}
-		s.provider = &sayProvider{}
-	case "espeak":
-		bin, lookErr := exec.LookPath("espeak-ng")
-		if lookErr != nil {
-			return nil, fmt.Errorf("espeak TTS requires espeak-ng in PATH: %w", lookErr)
-		}
-		s.provider = &espeakProvider{bin: bin}
-	case "gemini":
-		err = initGeminiSynthesizer(s, env, sc.endpoint, httpClient)
-	case "elevenlabs":
-		err = initElevenLabsSynthesizer(s, env, sc.endpoint, httpClient)
-	case "openai":
-		err = initOpenAISynthesizer(s, env, sc.endpoint, httpClient)
-	default:
+	spec, ok := provider.Lookup(cfg.Provider)
+	if !ok {
 		return nil, fmt.Errorf("unsupported TTS provider %q", cfg.Provider)
 	}
-	if err != nil {
+	if err := inits[spec.Name](s, spec, env, sc.endpoint, httpClient); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-func initGeminiSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	apiKey := env.Get("GEMINI_API_KEY")
-	if apiKey == "" {
-		return errors.New("gemini TTS requires GEMINI_API_KEY (run: reel config set gemini, or set in env/.env)")
+type initFunc func(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error
+
+var inits = map[string]initFunc{
+	"say":        initSay,
+	"espeak":     initEspeak,
+	"gemini":     initGemini,
+	"openai":     initOpenAI,
+	"elevenlabs": initElevenLabs,
+}
+
+func initSay(s *Synthesizer, _ provider.Spec, _ Env, _ string, _ *http.Client) error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("say TTS provider is macOS-only (on Linux use espeak, %s)", provider.CloudNames(", "))
 	}
-	if s.model == "" {
-		s.model = env.Get("GEMINI_TTS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("gemini TTS requires voice.model in scene YAML, GEMINI_TTS_MODEL, or reel config set gemini")
-	}
-	if s.voice == "" {
-		return errors.New("gemini TTS requires voice.voice in scene YAML")
-	}
-	if endpoint == "" {
-		endpoint = defaultGeminiBaseURL
-	}
-	s.provider = &geminiProvider{apiKey: apiKey, baseURL: endpoint, client: client}
+	s.provider = &sayProvider{}
 	return nil
 }
 
-func initElevenLabsSynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	apiKey := env.Get("ELEVENLABS_API_KEY")
-	if apiKey == "" {
-		return errors.New("elevenlabs TTS requires ELEVENLABS_API_KEY (run: reel config set elevenlabs, or set in env/.env)")
+func initEspeak(s *Synthesizer, _ provider.Spec, _ Env, _ string, _ *http.Client) error {
+	bin, err := exec.LookPath("espeak-ng")
+	if err != nil {
+		return fmt.Errorf("espeak TTS requires espeak-ng in PATH: %w", err)
 	}
-	if s.model == "" {
-		s.model = env.Get("ELEVENLABS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("elevenlabs TTS requires voice.model in scene YAML, ELEVENLABS_MODEL, or reel config set elevenlabs")
-	}
-	if s.voice == "" {
-		return errors.New("elevenlabs TTS requires voice.voice (voice ID) in scene YAML")
-	}
-	if endpoint == "" {
-		endpoint = defaultElevenLabsBaseURL
-	}
-	s.provider = &elevenlabsProvider{apiKey: apiKey, baseURL: endpoint, client: client}
+	s.provider = &espeakProvider{bin: bin}
 	return nil
 }
 
-func initOpenAISynthesizer(s *Synthesizer, env Env, endpoint string, client *http.Client) error {
-	baseURL := s.baseURL
-	if baseURL == "" {
-		baseURL = strings.TrimRight(env.Get("OPENAI_BASE_URL"), "/")
+func initGemini(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	apiKey, err := requireKey(spec, env)
+	if err != nil {
+		return err
 	}
-	if endpoint != "" {
-		baseURL = endpoint
+	if err := requireModelAndVoice(s, spec, env, ""); err != nil {
+		return err
 	}
-	apiKey := env.Get("OPENAI_API_KEY")
+	s.provider = &geminiProvider{apiKey: apiKey, baseURL: cmp.Or(endpoint, defaultGeminiBaseURL), client: client}
+	return nil
+}
+
+func initElevenLabs(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	apiKey, err := requireKey(spec, env)
+	if err != nil {
+		return err
+	}
+	if err := requireModelAndVoice(s, spec, env, " (voice ID)"); err != nil {
+		return err
+	}
+	s.provider = &elevenlabsProvider{apiKey: apiKey, baseURL: cmp.Or(endpoint, defaultElevenLabsBaseURL), client: client}
+	return nil
+}
+
+func initOpenAI(s *Synthesizer, spec provider.Spec, env Env, endpoint string, client *http.Client) error {
+	baseURL := cmp.Or(endpoint, s.baseURL, strings.TrimRight(env.Get(spec.BaseURLEnv), "/"))
+	apiKey := env.Get(spec.KeyEnv)
 	if baseURL == "" {
 		baseURL = defaultOpenAIBaseURL
 		if apiKey == "" {
-			return errors.New("openai TTS requires OPENAI_API_KEY (run: reel config set openai, or set a custom baseUrl)")
+			return fmt.Errorf("openai TTS requires %s (run: reel config set openai, or set a custom baseUrl)", spec.KeyEnv)
 		}
 	}
-	if s.model == "" {
-		s.model = env.Get("OPENAI_TTS_MODEL")
-	}
-	if s.model == "" {
-		return errors.New("openai TTS requires voice.model in scene YAML, OPENAI_TTS_MODEL, or reel config set openai")
-	}
-	if s.voice == "" {
-		return errors.New("openai TTS requires voice.voice in scene YAML")
+	if err := requireModelAndVoice(s, spec, env, ""); err != nil {
+		return err
 	}
 	s.baseURL = baseURL
 	s.provider = &openaiProvider{apiKey: apiKey, baseURL: baseURL, client: client}
 	return nil
 }
 
-// CacheKey returns the deterministic content hash for a narration line.
+func requireKey(spec provider.Spec, env Env) (string, error) {
+	apiKey := env.Get(spec.KeyEnv)
+	if apiKey == "" {
+		return "", fmt.Errorf("%s TTS requires %s (run: reel config set %s, or set in env/.env)", spec.Name, spec.KeyEnv, spec.Name)
+	}
+	return apiKey, nil
+}
+
+func requireModelAndVoice(s *Synthesizer, spec provider.Spec, env Env, voiceHint string) error {
+	if s.model == "" {
+		s.model = env.Get(spec.ModelEnv)
+	}
+	if s.model == "" {
+		return fmt.Errorf("%s TTS requires voice.model in scene YAML, %s, or reel config set %s", spec.Name, spec.ModelEnv, spec.Name)
+	}
+	if s.voice == "" {
+		return fmt.Errorf("%s TTS requires voice.voice%s in scene YAML", spec.Name, voiceHint)
+	}
+	return nil
+}
+
 func (s *Synthesizer) CacheKey(text string) string {
 	h := sha256.New()
 	for _, part := range []string{"tts-v2", s.providerName, s.model, s.baseURL, s.voice, s.style, text} {
@@ -239,7 +228,6 @@ func (s *Synthesizer) CacheKey(text string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Synthesize returns PCM audio for text, reading from or populating the content-hash WAV cache.
 func (s *Synthesizer) Synthesize(ctx context.Context, text string) (Result, error) {
 	if strings.TrimSpace(text) == "" {
 		return Result{}, errors.New("TTS text must not be empty")
@@ -281,7 +269,6 @@ func (s *Synthesizer) Synthesize(ctx context.Context, text string) (Result, erro
 	return Result{PCM: pcm, CachePath: cachePath, Cached: false}, nil
 }
 
-// EncodeWAV encodes 16-bit little-endian PCM as a standard RIFF/WAVE file.
 func EncodeWAV(p PCM) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -306,12 +293,12 @@ func EncodeWAV(p PCM) ([]byte, error) {
 
 	buf.WriteString("fmt ")
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1)) // PCM
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
 	_ = binary.Write(&buf, binary.LittleEndian, channels)
 	_ = binary.Write(&buf, binary.LittleEndian, sampleRate)
 	_ = binary.Write(&buf, binary.LittleEndian, byteRate)
 	_ = binary.Write(&buf, binary.LittleEndian, blockAlign)
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(16)) // bits per sample
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
 
 	buf.WriteString("data")
 	_ = binary.Write(&buf, binary.LittleEndian, dataSize)
@@ -319,7 +306,6 @@ func EncodeWAV(p PCM) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// DecodeWAV parses a RIFF/WAVE file containing 16-bit signed little-endian PCM.
 func DecodeWAV(raw []byte) (PCM, error) {
 	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return PCM{}, errors.New("not a RIFF WAVE file")
@@ -344,7 +330,7 @@ func DecodeWAV(raw []byte) (PCM, error) {
 		chunk := raw[offset : offset+chunkSize]
 		offset += chunkSize
 		if chunkSize%2 == 1 && offset < len(raw) {
-			offset++ // pad byte
+			offset++
 		}
 
 		switch chunkID {

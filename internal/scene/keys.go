@@ -7,8 +7,6 @@ import (
 	"unicode"
 )
 
-// KeyChord is a parsed key action: the DOM key, code, Windows key code and text of the
-// main key, the CDP modifier bits, and the label the on-screen key HUD shows.
 type KeyChord struct {
 	Key       string
 	Code      string
@@ -57,7 +55,6 @@ var namedKeys = map[string]KeyChord{
 	"pagedown":   {Key: "PageDown", Code: "PageDown", VK: 34, HUD: "PgDn"},
 }
 
-// ParseKeyChord parses a key spec such as "Enter", "x" or "Cmd+Shift+K".
 func ParseKeyChord(spec string) (KeyChord, error) {
 	parts := strings.Split(spec, "+")
 	mainPart := strings.TrimSpace(parts[len(parts)-1])
@@ -122,8 +119,6 @@ func singleRuneKeyDef(r rune, mods int64) KeyChord {
 	return kd
 }
 
-// ParseModifiers returns the CDP modifier bits of names such as Shift or Cmd, and the label
-// the key HUD shows for them.
 func ParseModifiers(names []string) (int64, string, error) {
 	var bits int64
 	var hud []string
@@ -142,7 +137,6 @@ func ParseModifiers(names []string) (int64, string, error) {
 
 var mouseButtons = []string{"left", "right", "middle"}
 
-// ParseButton returns the lower-case name of a mouse button. An empty name is left.
 func ParseButton(name string) (string, error) {
 	if name == "" {
 		return "left", nil

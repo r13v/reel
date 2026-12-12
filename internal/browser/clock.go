@@ -18,21 +18,16 @@ import (
 //go:embed clock.js
 var clockJS string
 
-// clockState is the page clock of a scene: the page time is the real time plus offset.
 type clockState struct {
 	offset time.Duration
 }
 
-// installClock starts the page clock at start for the documents that load from now on.
 func (s *Session) installClock(start time.Time) error {
 	s.clock = &clockState{offset: time.Until(start)}
 	return s.updateClockScripts()
 }
 
-// updateClockScripts makes the new documents of every attached tab start at the current offset.
 func (s *Session) updateClockScripts() error {
-	// No CDP call may run under tabsMu: the tab listener takes it on the goroutine that reads
-	// the replies.
 	s.tabsMu.Lock()
 	tabs := slices.Clone(s.tabs)
 	s.tabsMu.Unlock()
@@ -47,7 +42,6 @@ func (s *Session) updateClockScripts() error {
 	return nil
 }
 
-// addClockScript sets the page clock script of the new documents of t.
 func (s *Session) addClockScript(t *tab) error {
 	if t.clockScript != "" {
 		if _, err := call(t.ctx, page.RemoveScriptToEvaluateOnNewDocument, page.RemoveScriptToEvaluateOnNewDocumentParams{
@@ -70,7 +64,6 @@ func clockOffsetJS(d time.Duration) string {
 	return strconv.FormatFloat(float64(d)/float64(time.Millisecond), 'f', -1, 64)
 }
 
-// runClock moves the page clock forward and runs the timers that come due.
 func (s *Session) runClock(ctx context.Context, c scene.ClockAction) error {
 	if s.clock == nil {
 		return errors.New("clock action needs a scene clock: add clock: {start: ...} to the scene")
@@ -82,7 +75,6 @@ func (s *Session) runClock(ctx context.Context, c scene.ClockAction) error {
 	return s.syncClock(ctx)
 }
 
-// syncClock moves the clock of the active document to the current offset.
 func (s *Session) syncClock(ctx context.Context) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()

@@ -18,6 +18,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -79,7 +80,6 @@ func TestProfileLockAndAttachURL(t *testing.T) {
 	}
 	unlock2()
 
-	// Live PID in SingletonLock must fail fast.
 	singleton := filepath.Join(dir, "SingletonLock")
 	if err := os.Symlink("testhost-"+strconv.Itoa(os.Getpid()), singleton); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,6 @@ func TestProfileLockAndAttachURL(t *testing.T) {
 	}
 	_ = os.Remove(singleton)
 
-	// Stale PID in SingletonLock must not block.
 	if err := os.Symlink("testhost-9999999", singleton); err != nil {
 		t.Fatal(err)
 	}
@@ -265,8 +264,6 @@ func verifyExtraPageLocatorsAndActions(ctx context.Context, t *testing.T, sess *
 	}
 }
 
-// verifyKeyHUD checks that the last key shows the HUD at the default top center, and
-// that a key with hud: false does not show it.
 func verifyKeyHUD(ctx context.Context, t *testing.T, sess *Session) {
 	t.Helper()
 	callCtx, cancel := sess.bindContext(ctx)
@@ -297,7 +294,6 @@ func verifyKeyHUD(ctx context.Context, t *testing.T, sess *Session) {
 
 func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	t.Helper()
-	// Escape reaches the page as a keystroke, and later mouse input does not wait for an input ack.
 	if err := sess.PressKey(ctx, "Escape", true); err != nil {
 		t.Fatalf("press Escape failed: %v", err)
 	}
@@ -315,7 +311,6 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 		t.Fatalf("mouse move after Escape took %v, want < 2s", d)
 	}
 
-	// The select-all chord of the platform edits text like a real keystroke.
 	selectAll := "Ctrl+A"
 	if runtime.GOOS == "darwin" {
 		selectAll = "Cmd+A"
@@ -332,7 +327,6 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 		}
 	}
 
-	// A scroll action returns only after the scroll has reached its final position.
 	scrollPositions := func() string {
 		t.Helper()
 		pos, err := chromedp.Run(sess.ctx, chromedp.Evaluate[string](`scrollY + "/" + document.getElementById("box").scrollTop`))
@@ -386,7 +380,6 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 					{Key: "Tab"},
 					{Key: "Enter"},
 					{Expect: &scene.ExpectAction{Locator: scene.Locator{Text: "Open work"}}},
-					// Verify hidden:true with within succeeds when the dialog container itself disappears.
 					{Expect: &scene.ExpectAction{Locator: scene.Locator{Within: &scene.Locator{CSS: "dialog"}, Role: "button", Name: "Save"}, Hidden: true}},
 					{Skip: []scene.Action{{Pause: &scene.Duration{Duration: 600 * time.Millisecond}}}},
 				},
@@ -460,7 +453,7 @@ func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Ses
 	assert1080pPNG(t, addedDiffPath)
 
 	overlayPath := filepath.Join(t.TempDir(), "overlay.png")
-	if err := sess.RenderCameraOverlay(ctx, nil, &Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
+	if err := sess.RenderCameraOverlay(ctx, nil, &media.Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
 		t.Fatalf("RenderCameraOverlay failed: %v", err)
 	}
 	assert1080pPNG(t, overlayPath)
@@ -528,9 +521,6 @@ func initTempGitRepo(t *testing.T) string {
 	return dir
 }
 
-// Open cleans up through Close when Chrome fails to start (for example a visible window
-// on Linux without a display). Close must return instead of waiting for a browser that
-// never existed.
 func TestCloseReturnsWhenChromeNeverStarted(t *testing.T) {
 	notExecutable := filepath.Join(t.TempDir(), "chrome")
 	if err := os.WriteFile(notExecutable, []byte("not a binary"), 0o644); err != nil {
@@ -576,14 +566,12 @@ func TestMacEditingCommand(t *testing.T) {
 	}
 }
 
-// TestCalloutInNarrowViewport checks that a pill of the widest allowed size stays inside a phone
-// viewport for each position, with the target at the left and at the right edge.
 func TestCalloutInNarrowViewport(t *testing.T) {
 	const vw, vh = 393.0, 659.0
-	pill := vw - 112 // max-width of the pill in a narrow viewport
+	pill := vw - 112
 	leftRe := regexp.MustCompile(`left: (-?\d+)px`)
 	for _, pos := range []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"} {
-		for _, target := range []*Rect{{X: 4, Y: 300, W: 60, H: 30}, {X: 330, Y: 300, W: 60, H: 30}} {
+		for _, target := range []*media.Rect{{X: 4, Y: 300, W: 60, H: 30}, {X: 330, Y: 300, W: 60, H: 30}} {
 			css := computeCalloutPosition(target, pos, vw, vh)
 			m := leftRe.FindStringSubmatch(css)
 			if m == nil {

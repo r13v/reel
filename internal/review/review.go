@@ -15,14 +15,12 @@ import (
 	"github.com/r13v/reel/internal/render"
 )
 
-// Interval represents a detected silence or static-frame segment.
 type Interval struct {
 	StartSec    float64 `json:"start_sec"`
 	EndSec      float64 `json:"end_sec"`
 	DurationSec float64 `json:"duration_sec"`
 }
 
-// LoudnessReport summarizes EBU R128 loudness measured on the final MP4.
 type LoudnessReport struct {
 	TargetLUFS     float64 `json:"target_lufs"`
 	IntegratedLUFS string  `json:"integrated_lufs"`
@@ -30,13 +28,11 @@ type LoudnessReport struct {
 	LRA            string  `json:"lra"`
 }
 
-// ChapterReport describes a chapter found in the final MP4.
 type ChapterReport struct {
 	Title    string  `json:"title"`
 	StartSec float64 `json:"start_sec"`
 }
 
-// BeatAlignment compares each beat's video span against its narration line.
 type BeatAlignment struct {
 	Index             int     `json:"index"`
 	Chapter           string  `json:"chapter,omitempty"`
@@ -51,7 +47,6 @@ type BeatAlignment struct {
 	MidFrame          string  `json:"mid_frame"`
 }
 
-// Report contains every diagnostic metric written to out/review/.
 type Report struct {
 	VideoPath    string          `json:"video_path"`
 	DurationSec  float64         `json:"duration_sec"`
@@ -71,7 +66,6 @@ type Report struct {
 	ContactSheet string          `json:"contact_sheet"`
 }
 
-// Generate inspects videoPath, extracts beat boundary frames + contact sheet, and writes report.md and report.json.
 func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewDir string) (*Report, error) {
 	beatsDir := filepath.Join(reviewDir, "beats")
 	if err := os.MkdirAll(beatsDir, 0o750); err != nil {
@@ -347,7 +341,6 @@ func buildContactSheet(ctx context.Context, frames []string, outPath string) err
 
 	cols := min(4, len(frames))
 	rows := (len(frames) + cols - 1) / cols
-	// Each tile is 360 pixels high and keeps the aspect of the video, which can be portrait.
 	vf := fmt.Sprintf("scale=-2:360:flags=lanczos,tile=%dx%d:padding=8:margin=8:color=0x111518", cols, rows)
 
 	_, err := ff.Run(ctx,

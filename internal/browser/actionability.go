@@ -10,32 +10,22 @@ import (
 
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 
+	"github.com/r13v/reel/internal/media"
 	"github.com/r13v/reel/internal/scene"
 )
 
-// actionTimeout is how long an action waits for its element to become actionable.
 const actionTimeout = 5 * time.Second
 
-// actionChecks are the checks that an element passes before an action uses it, in
-// addition to the locator matching exactly one element.
 type actionChecks struct {
-	// enabled: the element is not disabled and not aria-disabled.
-	enabled bool
-	// editable: the element is not read-only.
+	enabled  bool
 	editable bool
-	// pointer: the target point (at, or the center) is the same in two animation frames, and the
-	// element (or a descendant) receives a pointer event there.
-	pointer bool
-	// attached: the element must be in the document but need not be visible.
+	pointer  bool
 	attached bool
-	// at: the point inside the element for the cursor and the pointer check; nil is the center.
-	at *scene.Position
+	at       *scene.Position
 }
 
 var inputChecks = actionChecks{enabled: true, pointer: true}
 
-// errNotReady marks a failure that can pass later, when the page changes: the locator
-// matches no element or several elements, or the element fails a check.
 var errNotReady = errors.New("element is not ready")
 
 type notReadyError struct{ error }
@@ -43,9 +33,6 @@ type notReadyError struct{ error }
 func (e notReadyError) Is(target error) bool { return target == errNotReady }
 func (e notReadyError) Unwrap() error        { return e.error }
 
-// waitActionable resolves loc and retries until the element passes checks or actionTimeout
-// ends. Pointer checks scroll the element into view when it is outside the viewport, and to the
-// center when a fixed or sticky element covers it. The caller releases the element.
 func (s *Session) waitActionable(ctx context.Context, loc scene.Locator, checks actionChecks) (*Element, error) {
 	deadline := time.Now().Add(actionTimeout)
 	for {
@@ -86,9 +73,9 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 		err = errors.New(res.ExceptionDetails.Text)
 	}
 	var out struct {
-		Reason string `json:"reason"`
-		Rect   Rect   `json:"rect"`
-		Point  Point  `json:"point"`
+		Reason string     `json:"reason"`
+		Rect   media.Rect `json:"rect"`
+		Point  Point      `json:"point"`
 	}
 	if err == nil {
 		err = json.Unmarshal(res.Result.Value, &out)
@@ -106,10 +93,6 @@ func (s *Session) tryActionable(ctx context.Context, loc scene.Locator, checks a
 	return el, nil
 }
 
-// pointAt waits until loc is actionable and moves the cursor onto its element, at checks.at
-// or the center. Layout can shift, and the page can replace the element, while the cursor
-// moves. So pointAt locates the element again after the move and follows it to the new point.
-// The caller releases the element.
 func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionChecks) (*Element, error) {
 	el, err := s.waitActionable(ctx, loc, checks)
 	if err != nil {
@@ -133,9 +116,6 @@ func (s *Session) pointAt(ctx context.Context, loc scene.Locator, checks actionC
 	return el, nil
 }
 
-// jsCheckActionable returns {reason} for the first failed check, or {rect, point} when the
-// element passes them all. The point is at pos, a scene.Position, or at the center. For an
-// element in a frame, the hit test runs at each frame level.
 const jsCheckActionable = `async function(wantEnabled, wantEditable, wantPointer, pos) {` + jsViewRect + `
 	if (wantEnabled && (this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true')) {
 		return { reason: 'is disabled' };

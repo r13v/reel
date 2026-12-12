@@ -11,13 +11,8 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// failProbeTimeout bounds each read of the page for the fail report, so a stalled
-// tab does not hold the report back.
 const failProbeTimeout = 3 * time.Second
 
-// WriteFailReport writes screenshot.png and report.md about cause, the error of a
-// scene step, to dir, and returns the path of report.md. The screenshot and the URL
-// are skipped when the tab does not answer.
 func (s *Session) WriteFailReport(dir string, cause error) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("create fail report dir: %w", err)

@@ -8,22 +8,15 @@ import (
 	"strings"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/provider"
 )
 
-// Env looks up configuration values with deterministic precedence:
-// 1. process environment ("env")
-// 2. local .env files (".env")
-// 3. user config file (~/.reel/config.yaml or REEL_CONFIG_PATH)
-// Secret values are kept in memory and never logged or written to child environments.
 type Env struct {
 	dotenv       map[string]string
 	configVals   map[string]string
 	configSource string
 }
 
-// LoadEnv reads .env files from the given directories (earlier dirs take precedence)
-// and user config from ~/.reel/config.yaml (or REEL_CONFIG_PATH).
-// Missing files are ignored; unreadable or invalid files return an error.
 func LoadEnv(dirs ...string) (Env, error) {
 	vals := make(map[string]string)
 	seen := make(map[string]bool)
@@ -82,30 +75,22 @@ func LoadEnv(dirs ...string) (Env, error) {
 }
 
 func populateConfigEnv(cfg *config.Config, dst map[string]string) {
-	if cfg == nil {
-		return
-	}
 	setIfNonEmpty := func(k, v string) {
 		if v != "" {
 			dst[k] = v
 		}
 	}
-	if g, ok := cfg.Providers["gemini"]; ok {
-		setIfNonEmpty("GEMINI_API_KEY", g.APIKey)
-		setIfNonEmpty("GEMINI_TTS_MODEL", g.Model)
-	}
-	if o, ok := cfg.Providers["openai"]; ok {
-		setIfNonEmpty("OPENAI_API_KEY", o.APIKey)
-		setIfNonEmpty("OPENAI_TTS_MODEL", o.Model)
-		setIfNonEmpty("OPENAI_BASE_URL", o.BaseURL)
-	}
-	if el, ok := cfg.Providers["elevenlabs"]; ok {
-		setIfNonEmpty("ELEVENLABS_API_KEY", el.APIKey)
-		setIfNonEmpty("ELEVENLABS_MODEL", el.Model)
+	for _, spec := range provider.All {
+		p, ok := cfg.Providers[spec.Name]
+		if !ok {
+			continue
+		}
+		setIfNonEmpty(spec.KeyEnv, p.APIKey)
+		setIfNonEmpty(spec.ModelEnv, p.Model)
+		setIfNonEmpty(spec.BaseURLEnv, p.BaseURL)
 	}
 }
 
-// Get returns the first non-empty value from process env, .env, or ~/.reel/config.yaml.
 func (e Env) Get(key string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
@@ -116,8 +101,6 @@ func (e Env) Get(key string) string {
 	return e.configVals[key]
 }
 
-// Source returns where key is resolved from ("env", ".env", "~/.reel/config.yaml", or ""),
-// without exposing its value.
 func (e Env) Source(key string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return "env"

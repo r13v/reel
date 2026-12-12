@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/r13v/reel/internal/config"
+	"github.com/r13v/reel/internal/provider"
 	"github.com/r13v/reel/internal/scene"
 )
 
@@ -94,7 +95,6 @@ func TestEspeakProviderAndCache(t *testing.T) {
 		if err := os.WriteFile(fixtureWAV, rawWAV, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		// Stub script verifies -f, -w, and -v flags and copies the valid WAV fixture.
 		stubScript := `#!/bin/sh
 set -eu
 in_file=""
@@ -157,7 +157,7 @@ func (f providerFunc) Synthesize(ctx context.Context, req Request) (PCM, error) 
 }
 
 func TestGeminiProvider(t *testing.T) {
-	pcmBytes := makeTestPCM(2400) // 100ms @ 24kHz
+	pcmBytes := makeTestPCM(2400)
 	wavBytes, err := EncodeWAV(PCM{SampleRate: 24000, Channels: 1, Data: pcmBytes})
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestGeminiProvider(t *testing.T) {
 }
 
 func TestElevenLabsProvider(t *testing.T) {
-	pcmBytes := makeTestPCM(4800) // 200ms @ 24kHz
+	pcmBytes := makeTestPCM(4800)
 	var gotPath, gotQuery, gotKey string
 	var gotBody elevenlabsRequest
 
@@ -296,7 +296,7 @@ func TestElevenLabsProvider(t *testing.T) {
 }
 
 func TestOpenAIProviderAndLocalBaseURL(t *testing.T) {
-	pcmBytes := makeTestPCM(2400) // 100ms
+	pcmBytes := makeTestPCM(2400)
 	var gotPath, gotAuth string
 	var gotBody openaiRequest
 
@@ -308,7 +308,6 @@ func TestOpenAIProviderAndLocalBaseURL(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Custom baseUrl works without OPENAI_API_KEY (e.g., local Kokoro server).
 	s, err := NewSynthesizer(
 		scene.Voice{
 			Provider: "openai",
@@ -367,7 +366,6 @@ func TestProviderHTTPError(t *testing.T) {
 }
 
 func TestMissingCredentialsAndModelFailFast(t *testing.T) {
-	// Ensure real env vars don't interfere.
 	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("GEMINI_TTS_MODEL", "")
 	t.Setenv("ELEVENLABS_API_KEY", "")
@@ -528,5 +526,16 @@ func TestOpenAIBaseURLFromConfig(t *testing.T) {
 	}
 	if gotAuth != "" {
 		t.Fatalf("expected empty auth header, got %q", gotAuth)
+	}
+}
+
+func TestEveryProviderHasInit(t *testing.T) {
+	if len(inits) != len(provider.All) {
+		t.Fatalf("inits has %d providers, provider.All has %d", len(inits), len(provider.All))
+	}
+	for _, spec := range provider.All {
+		if inits[spec.Name] == nil {
+			t.Errorf("no init for provider %q", spec.Name)
+		}
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// jsSelectContent focuses the element and selects all of its content.
 const jsSelectContent = `function() {
 	this.focus();
 	if (this.isContentEditable) {
@@ -29,9 +28,6 @@ const jsSelectContent = `function() {
 	this.select();
 }`
 
-// clearField selects the content of the field and deletes it with a Backspace key press, so
-// the page sees native input events. Frameworks that control the value, such as React and
-// Vue, ignore a value that a script sets.
 func (s *Session) clearField(ctx context.Context, loc scene.Locator) error {
 	el, err := s.Resolve(ctx, loc)
 	if err != nil {
@@ -60,19 +56,12 @@ func (s *Session) clearField(ctx context.Context, loc scene.Locator) error {
 	return nil
 }
 
-// jsPicker defines picker(el): el, or the control of label el, when it is an input that has a
-// picker in place of text, such as a range or a date; else null. A user cannot type into these
-// inputs, and a click on a range moves its thumb.
 const jsPicker = `const picker = (el) => {
 	const c = el.localName === 'label' && el.control ? el.control : el;
 	return c.localName === 'input' && ['color', 'date', 'datetime-local', 'month', 'range', 'time', 'week'].includes(c.type) ? c : null;
 };
 `
 
-// jsSetPickerValue sets the value of a picker input and sends input and change events. The
-// setter of the prototype passes the value trackers that React and Vue put on the element.
-// It returns {text: true} for other elements, {err} when the input cannot take the value,
-// and {} when it took the value or already had it.
 const jsSetPickerValue = `function(text) {` + jsPicker + `
 	const input = picker(this);
 	if (!input) return { text: true };
@@ -154,8 +143,6 @@ func (s *Session) runFill(ctx context.Context, f scene.FillAction) error {
 	return sleepCtx(ctx, 180*time.Millisecond)
 }
 
-// jsCheckedState returns {checked, radio, disabled} of a checkbox, a radio button, or a
-// switch, or of the control of a label.
 const jsCheckedState = `function() {
 	const el = this.localName === 'label' && this.control ? this.control : this;
 	const disabled = el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true';
@@ -169,8 +156,6 @@ const jsCheckedState = `function() {
 	return { err: 'is not a checkbox, a radio button, or a switch' };
 }`
 
-// runCheck clicks loc only when its checked state differs from want, then waits for the state
-// to change.
 func (s *Session) runCheck(ctx context.Context, loc scene.Locator, want bool) error {
 	verb := map[bool]string{true: "check", false: "uncheck"}[want]
 	st, err := s.toggleState(ctx, loc)
@@ -207,7 +192,6 @@ func (s *Session) runCheck(ctx context.Context, loc scene.Locator, want bool) er
 	}
 }
 
-// toggleState is the state of a checkbox, a radio button, or a switch.
 type toggleState struct {
 	Checked  bool   `json:"checked"`
 	Radio    bool   `json:"radio"`

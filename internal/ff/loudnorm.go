@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// LoudnormStats holds EBU R128 loudness measurements from ffmpeg's loudnorm filter.
 type LoudnormStats struct {
 	InputI       string `json:"input_i"`
 	InputTP      string `json:"input_tp"`
@@ -16,7 +15,6 @@ type LoudnormStats struct {
 	TargetOffset string `json:"target_offset"`
 }
 
-// MeasureLoudnorm runs ffmpeg's loudnorm analysis pass targeting I=-16:TP=-1.5:LRA=11.
 func MeasureLoudnorm(ctx context.Context, mediaPath string) (LoudnormStats, error) {
 	res, err := Run(ctx,
 		"-hide_banner", "-nostats",
@@ -31,7 +29,6 @@ func MeasureLoudnorm(ctx context.Context, mediaPath string) (LoudnormStats, erro
 	return ParseLoudnormJSON(res.Stderr)
 }
 
-// ParseLoudnormJSON extracts and validates the trailing JSON block from ffmpeg loudnorm stderr.
 func ParseLoudnormJSON(stderr string) (LoudnormStats, error) {
 	start := strings.LastIndexByte(stderr, '{')
 	end := strings.LastIndexByte(stderr, '}')

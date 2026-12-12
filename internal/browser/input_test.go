@@ -7,9 +7,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// inputPages repeat surfaces of real apps: a chart canvas that reads click offsets and wheel
-// zoom, a pan-able map, an HTML5 sortable list, controlled inputs that
-// ignore script-set values, and custom switches.
 var inputPages = map[string]string{
 	"/canvas": `<!doctype html><html><body style="margin:0"><div id="out">-</div>
 		<canvas id="c" width="400" height="200" style="position:absolute;left:100px;top:100px;background:#eee"></canvas>
@@ -54,7 +51,6 @@ var inputPages = map[string]string{
 			far.addEventListener("drop", (e) => { e.preventDefault(); out("far " + e.dataTransfer.getData("text/plain")); });
 		</script>
 	</body></html>`,
-	// Like OpenStreetMap: a nonce in style-src makes Chrome ignore unsafe-inline.
 	"/csp": `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline' 'nonce-abc'"></head><body>CSP</body></html>`,
 	"/fields": `<!doctype html><html><body><div id="out">-</div><div id="clicks">0</div>
 		<input id="ctl" value="old text">

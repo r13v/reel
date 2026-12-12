@@ -13,9 +13,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// envPages repeat what the clock, wait, auth, and tab actions meet in real apps: a chart that
-// adds a point every 10 seconds, an API that answers late, a page behind a token and a session
-// cookie, and a link that opens a report in a new tab.
 var envPages = map[string]string{
 	"/chart": `<!doctype html><html><body><div id="n">0</div><div id="t"></div>
 		<script>
@@ -48,11 +45,9 @@ var envPages = map[string]string{
 type envServer struct {
 	url        string
 	otherURL   string
-	otherToken atomic.Value // the X-Token that the other origin got
+	otherToken atomic.Value
 }
 
-// startEnvServer serves envPages. /secure needs the X-Token header t0k and the sid
-// cookie abc; /secure loads an image from another origin, and /popup shows whether it got them.
 func startEnvServer(t *testing.T) *envServer {
 	t.Helper()
 	es := &envServer{}
@@ -144,7 +139,6 @@ func TestClockAndWaits(t *testing.T) {
 		expectText("#n", "6"),
 		expectText("#t", "2026-06-01T10:01"),
 		scene.Action{Wait: &scene.WaitAction{JS: "performance.now() - window.t0 >= 60000"}},
-		// The clock keeps its time across a reload.
 		scene.Action{Reload: new(true)},
 		expectText("#t", "2026-06-01T10:01"),
 		expectText("#n", "0"),
@@ -177,7 +171,6 @@ func TestClockAndWaits(t *testing.T) {
 		click("Load"),
 		scene.Action{Wait: &scene.WaitAction{Response: "/api/data", Status: 200}},
 		expectOut("data"),
-		// The response of Fast arrives before the wait starts: it still counts.
 		click("Fast"),
 		scene.Action{Pause: dur(300 * time.Millisecond)},
 	); err != nil {
@@ -186,7 +179,6 @@ func TestClockAndWaits(t *testing.T) {
 	if err := runActions(ctx, sess, click("Fast"), scene.Action{Wait: &scene.WaitAction{Response: "/api/fast"}}); err != nil {
 		t.Fatalf("fast response: %v", err)
 	}
-	// A response from before the previous action does not count.
 	if err := runActions(ctx, sess, click("Fast"), scene.Action{Pause: dur(300 * time.Millisecond)}, scene.Action{Wait: &scene.WaitAction{Response: "/api/fast", Timeout: dur(300 * time.Millisecond)}}); err == nil {
 		t.Fatal("a response from before the previous action counted")
 	}
@@ -215,14 +207,12 @@ func TestAuthAndTabs(t *testing.T) {
 		expectText("#ls", "dark"),
 		{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Report"}}},
 		{Tab: &scene.TabAction{URL: "/popup"}},
-		// The new tab got the headers on its first request, and the clock after a reload.
 		expectText("#auth", "authed"),
 		expectText("#t", "2026-06-01"),
 		click("Ping"),
 		expectOut("pong"),
 		{Tab: &scene.TabAction{Index: 1}},
 		expectOut("welcome"),
-		// A second switch keeps the state of the tab.
 		{Tab: &scene.TabAction{Index: 2}},
 		expectOut("pong"),
 	}}}}
@@ -242,7 +232,6 @@ func TestTabEdgeCases(t *testing.T) {
 	es := startEnvServer(t)
 	ctx, sess := openEnvSession(t, nil)
 
-	// A popup closes itself, and the recording goes back to the first tab.
 	sc := &scene.Scene{URL: es.url + "/opener", Beats: []scene.Beat{
 		{Do: []scene.Action{
 			{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Sign in"}}},
@@ -264,7 +253,6 @@ func TestTabEdgeCases(t *testing.T) {
 		t.Fatalf("the beat with tab switches has %d frames after 0.3s, want at least 3", late)
 	}
 
-	// A popup closes itself on the press, before reel releases the button.
 	quit := &scene.Scene{URL: es.url + "/opener", Beats: []scene.Beat{{Do: []scene.Action{
 		{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Sign in"}}},
 		{Tab: &scene.TabAction{URL: "/closer"}},
@@ -277,7 +265,6 @@ func TestTabEdgeCases(t *testing.T) {
 		t.Fatalf("popup that closes itself on a press: %v", err)
 	}
 
-	// With a clock, a tab named by index right after the click gets the clock too.
 	ctx2, sess2 := openEnvSession(t, nil)
 	clocked := &scene.Scene{URL: es.url + "/opener", Clock: &scene.Clock{Start: "2026-06-01T10:00:00Z"}, Beats: []scene.Beat{{Do: []scene.Action{
 		{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Report"}}},
@@ -293,7 +280,6 @@ func TestClockLongAdvance(t *testing.T) {
 	es := startEnvServer(t)
 	ctx, sess := openEnvSession(t, nil)
 	sc := &scene.Scene{URL: es.url + "/ticker", Clock: &scene.Clock{Start: "2026-06-01T10:00:00Z"}, Beats: []scene.Beat{{Do: []scene.Action{
-		// 144000 runs of a 50ms interval.
 		{Clock: &scene.ClockAction{Advance: dur(2 * time.Hour)}},
 		{Wait: &scene.WaitAction{JS: "Number(document.getElementById('n').textContent) >= 144000"}},
 	}}}}

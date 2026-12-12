@@ -13,7 +13,7 @@ func TestSplitCueText(t *testing.T) {
 	tests := []struct {
 		name string
 		say  string
-		want []string // cues, lines joined with "|"
+		want []string
 	}{
 		{
 			name: "two lines break after a sentence",
@@ -108,7 +108,7 @@ func TestSubtitleCuesShareBeatTime(t *testing.T) {
 }
 
 func TestSubtitleLineCharsFollowsVideoShape(t *testing.T) {
-	phone := scene.Viewport{Width: 393, Height: 659} // iPhone 15
+	phone := scene.Viewport{Width: 393, Height: 659}
 	if got := subtitleLineChars(scene.DesktopViewport); got != maxLineChars {
 		t.Fatalf("desktop line = %d characters, want %d", got, maxLineChars)
 	}

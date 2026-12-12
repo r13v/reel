@@ -15,19 +15,15 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// tab is a page of the scene. ctx is nil until reel first switches to the tab.
 type tab struct {
 	id          target.ID
 	ctx         context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
 	cancel      context.CancelFunc
-	clockScript page.ScriptIdentifier // the page clock script of new documents, if any
+	clockScript page.ScriptIdentifier
 }
 
-// tabWaitTimeout bounds the wait of a tab action for its tab to open.
 const tabWaitTimeout = 10 * time.Second
 
-// watchNewTabs adds each page that a tab of the scene opens, such as a target="_blank" link,
-// to s.tabs in the order they open, and removes the tabs that close.
 func (s *Session) watchNewTabs() error {
 	return chromedp.Listen(s.tabs[0].ctx, func(ev any) {
 		s.tabsMu.Lock()
@@ -46,13 +42,10 @@ func (s *Session) watchNewTabs() error {
 	})
 }
 
-// tabIndex returns the index of the tab with id in s.tabs, or -1. The caller holds s.tabsMu.
 func (s *Session) tabIndex(id target.ID) int {
 	return slices.IndexFunc(s.tabs, func(t *tab) bool { return t.id == id })
 }
 
-// runTab makes the tab of ta the active one: the actions, the overlay, the page clock, and
-// the recording move to it.
 func (s *Session) runTab(ctx context.Context, ta scene.TabAction) error {
 	t, err := s.waitTab(ctx, ta)
 	if err != nil {
@@ -69,7 +62,6 @@ func (s *Session) runTab(ctx context.Context, ta scene.TabAction) error {
 	return s.switchTab(ctx, t)
 }
 
-// waitTab returns the tab that ta names, and waits for it to open.
 func (s *Session) waitTab(ctx context.Context, ta scene.TabAction) (*tab, error) {
 	deadline := time.Now().Add(tabWaitTimeout)
 	for {
@@ -109,16 +101,8 @@ func (s *Session) waitTab(ctx context.Context, ta scene.TabAction) (*tab, error)
 	}
 }
 
-// attachTab connects reel to tab t, which loaded its document before reel could set it up.
-// chromedp cannot set up a tab before its first load: it drops the messages of auto-attached
-// child sessions, browser-level auto-attach is flat-only, and Chrome refuses
-// Target.sendMessageToTarget for flat sessions.
-// The overlay goes into that document. A scene clock or device needs a reload: the timers of
-// the page scripts must be the timers of the clock from the start, and the page must load
-// with the viewport, the touch screen, and the user agent of the device.
 func (s *Session) attachTab(t *tab) error {
 	tctx, cancel := chromedp.NewContext(s.tabs[0].ctx, chromedp.WithTargetID(t.id))
-	// The first call binds the tab to tctx, so it goes through chromedp directly.
 	if err := chromedp.Do(tctx); err != nil {
 		cancel()
 		return fmt.Errorf("tab: attach: %w", err)
@@ -146,7 +130,6 @@ func (s *Session) attachTab(t *tab) error {
 	return nil
 }
 
-// switchTab makes the attached tab t the active one.
 func (s *Session) switchTab(ctx context.Context, t *tab) error {
 	if s.screencast != nil {
 		if err := s.screencast.detach(); err != nil {

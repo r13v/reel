@@ -9,28 +9,20 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Subtitle layout limits, as in the Netflix and BBC style guides: a player wraps a longer cue
-// across the whole frame width and covers the bottom of the video.
 const (
 	maxLineChars = 42
 	maxCueLines  = 2
 )
 
-// subtitleLineChars is the longest subtitle line for a video of the size of vp. Browsers draw
-// cues at 5% of the video height, so a line holds about 36 characters per unit of the width to
-// height ratio, which matters for a portrait video.
 func subtitleLineChars(vp scene.Viewport) int {
 	return min(maxLineChars, 36*vp.Width/vp.Height)
 }
 
-// cue is one subtitle: at most maxCueLines lines.
 type cue struct {
 	start, end time.Duration
-	text       string // lines joined with "\n"
+	text       string
 }
 
-// subtitleCues splits the narration of each beat into cues and shares the audio time of the
-// beat among them by character count, since TTS speaks at a steady pace.
 func subtitleCues(tl Timeline, lineChars int) []cue {
 	var cues []cue
 	for _, beat := range tl.Beats {
@@ -53,14 +45,11 @@ func subtitleCues(tl Timeline, lineChars int) []cue {
 	return cues
 }
 
-// splitCueText splits words into the fewest cues that fit. Among those splits it picks the one
-// with the lowest cost: cues of about equal length that end where a phrase ends. A word longer
-// than a line gets a cue of its own.
 func splitCueText(words []string, lineChars int) [][]string {
 	if len(words) == 0 {
 		return nil
 	}
-	fit := make([][]bool, len(words)+1) // fit[i][j]: words[i:j] fit in one cue
+	fit := make([][]bool, len(words)+1)
 	for i := range words {
 		fit[i] = make([]bool, len(words)+1)
 		for j := i + 1; j <= len(words); j++ {
@@ -74,10 +63,8 @@ func splitCueText(words []string, lineChars int) [][]string {
 	}
 }
 
-// splitInto returns the lowest-cost split of words into n cues that fit, or nil when there is none.
 func splitInto(words []string, n int, fit [][]bool) [][]string {
 	avg := float64(textLen(words)) / float64(n)
-	// cost[k][j] is the cost of the best split of words[:j] into k cues; from[k][j] is where its last cue starts.
 	cost := make([][]float64, n+1)
 	from := make([][]int, n+1)
 	for k := range cost {
@@ -115,9 +102,6 @@ func splitInto(words []string, n int, fit [][]bool) [][]string {
 	return cues
 }
 
-// breakLines lays out a cue in at most maxCueLines lines of at most lineChars characters,
-// balanced and broken where a phrase ends, or returns nil when the cue does not fit. One word
-// is always one line.
 func breakLines(words []string, lineChars int) []string {
 	if len(words) == 1 || textLen(words) <= lineChars {
 		return []string{strings.Join(words, " ")}
@@ -138,8 +122,6 @@ func breakLines(words []string, lineChars int) []string {
 	return []string{strings.Join(words[:best], " "), strings.Join(words[best:], " ")}
 }
 
-// breakCost is the cost, in characters of imbalance, of a cue or a line break after w: zero
-// after a sentence, low after a clause, and high inside a phrase.
 func breakCost(w string) int {
 	end := strings.TrimRight(w, `"')]»”’`)
 	switch {
@@ -152,7 +134,6 @@ func breakCost(w string) int {
 	}
 }
 
-// textLen is the length in characters of words joined with spaces.
 func textLen(words []string) int {
 	n := len(words) - 1
 	for _, w := range words {
