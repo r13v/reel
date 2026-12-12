@@ -28,7 +28,8 @@
 	const $ = (id) => document.getElementById(id);
 
 	// Like a dashboard: the counters change every 100 ms, and a press rebuilds the table from
-	// new nodes 25 ms later, before the button is released.
+	// new nodes 55 ms later: after a press and release with no pause in between, and before a release
+	// that follows the press after a pause of 60 ms.
 	let tick = 1;
 	function renderLive() {
 		$("live").innerHTML = ["Server A", "Server B"].map((s) =>
@@ -36,7 +37,7 @@
 	}
 	renderLive();
 	setInterval(() => { tick++; for (const n of document.querySelectorAll("#live .n")) n.textContent = tick; }, 100);
-	$("live").addEventListener("mousedown", () => setTimeout(renderLive, 25));
+	$("live").addEventListener("mousedown", () => setTimeout(renderLive, 55));
 	$("live").addEventListener("click", (e) => { if (e.target.dataset.server) out("ack " + e.target.dataset.server); });
 
 	// Like a virtualized grid: only the rows in view exist in the DOM.

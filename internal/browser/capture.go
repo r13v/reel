@@ -124,8 +124,9 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		}
 		go func(sid int64) {
 			// Chrome sends no new frames until the last one is acked.
+			// A tab that closed, such as a popup that closed itself, has no frame left to ack.
 			_, err := call(tabCtx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
-			if err == nil {
+			if err == nil || errors.Is(err, chromedp.ErrTargetDetached) {
 				return
 			}
 			r.mu.Lock()
