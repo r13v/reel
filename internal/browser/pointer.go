@@ -115,8 +115,9 @@ func (s *Session) mouse(ctx context.Context, p input.DispatchMouseEventParams) e
 	return nil
 }
 
-func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int) error {
-	mods, hud, err := scene.ParseModifiers(p.Modifiers)
+// click clicks p clicks times. With hud set, a click with modifiers shows them on the key HUD.
+func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int, hud bool) error {
+	mods, label, err := scene.ParseModifiers(p.Modifiers)
 	if err != nil {
 		return err
 	}
@@ -131,8 +132,8 @@ func (s *Session) click(ctx context.Context, p scene.PointerAction, clicks int) 
 	s.Release(el)
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
-	if hud != "" {
-		if err := showKeyHUD(callCtx, hud+map[int]string{1: " Click", 2: " Double-click"}[clicks]); err != nil {
+	if label != "" {
+		if err := s.showKeyHUD(callCtx, label+map[int]string{1: " Click", 2: " Double-click"}[clicks], hud); err != nil {
 			return err
 		}
 	}
@@ -303,7 +304,11 @@ func (s *Session) checkInViewport(ctx context.Context, x, y float64) error {
 	return nil
 }
 
-func showKeyHUD(ctx context.Context, label string) error {
+// showKeyHUD shows label on the key HUD unless show is false or the scene turned the HUD off.
+func (s *Session) showKeyHUD(ctx context.Context, label string, show bool) error {
+	if !show || s.hud == scene.HUDOff {
+		return nil
+	}
 	if _, err := call(ctx, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
 		Expression: fmt.Sprintf(`window.__demoShowKey && window.__demoShowKey(%q)`, label),
 	}); err != nil {

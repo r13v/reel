@@ -101,10 +101,10 @@ func TestTimelineAndTextOutputs(t *testing.T) {
 	srtPath := filepath.Join(dir, "video.srt")
 	vttPath := filepath.Join(dir, "video.vtt")
 	trPath := filepath.Join(dir, "transcript.md")
-	if err := WriteSRT(tl, srtPath); err != nil {
+	if err := WriteSRT(tl, scene.DesktopViewport, srtPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteVTT(tl, vttPath); err != nil {
+	if err := WriteVTT(tl, scene.DesktopViewport, vttPath); err != nil {
 		t.Fatal(err)
 	}
 	if err := WriteTranscript(tl, "My Demo", trPath); err != nil {
@@ -164,10 +164,10 @@ func TestFrameQuantizationAndMultilineSubtitles(t *testing.T) {
 	dir := t.TempDir()
 	srtPath := filepath.Join(dir, "multi.srt")
 	vttPath := filepath.Join(dir, "multi.vtt")
-	if err := WriteSRT(tl, srtPath); err != nil {
+	if err := WriteSRT(tl, scene.DesktopViewport, srtPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteVTT(tl, vttPath); err != nil {
+	if err := WriteVTT(tl, scene.DesktopViewport, vttPath); err != nil {
 		t.Fatal(err)
 	}
 	srt, _ := os.ReadFile(srtPath)

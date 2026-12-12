@@ -80,6 +80,9 @@ func (s *Scene) Validate() error {
 	if err := s.Theme.Validate(); err != nil {
 		return err
 	}
+	if err := validateHUD(s.HUD); err != nil {
+		return err
+	}
 	if err := s.validateClock(); err != nil {
 		return err
 	}
@@ -295,6 +298,26 @@ func actionOperations(a Action) []string {
 	return set
 }
 
+func validateHUD(hud string) error {
+	if hud != "" && hud != HUDOff && !slices.Contains(HUDPositions, hud) {
+		return fmt.Errorf("hud: unknown position %q (use %s, or %s)", hud, strings.Join(HUDPositions, ", "), HUDOff)
+	}
+	return nil
+}
+
+func validateActionHUD(op string, hud *bool) error {
+	if hud == nil {
+		return nil
+	}
+	if *hud {
+		return errors.New("hud must be false")
+	}
+	if op != "key" && op != "click" && op != "dblclick" {
+		return fmt.Errorf("hud applies to key, click, and dblclick, not %s", op)
+	}
+	return nil
+}
+
 func validateAction(a Action, allowSkip bool) error {
 	set := actionOperations(a)
 	if len(set) == 0 {
@@ -302,6 +325,9 @@ func validateAction(a Action, allowSkip bool) error {
 	}
 	if len(set) > 1 {
 		return fmt.Errorf("action must specify exactly one operation, got: %s", strings.Join(set, ", "))
+	}
+	if err := validateActionHUD(set[0], a.HUD); err != nil {
+		return err
 	}
 
 	switch set[0] {

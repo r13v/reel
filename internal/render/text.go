@@ -5,50 +5,27 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/r13v/reel/internal/scene"
 )
 
-// WriteSRT writes SubRip subtitles timed to each spoken beat.
-func WriteSRT(tl Timeline, path string) error {
+// WriteSRT writes SubRip subtitles: short cues timed within each spoken beat.
+func WriteSRT(tl Timeline, vp scene.Viewport, path string) error {
 	var b strings.Builder
-	idx := 1
-	for _, beat := range tl.Beats {
-		cueText := normalizeCueText(beat.Say)
-		if cueText == "" || beat.AudioDuration <= 0 {
-			continue
-		}
-		end := beat.AudioStart + beat.AudioDuration
-		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n",
-			idx,
-			formatSubTime(beat.AudioStart, ','),
-			formatSubTime(end, ','),
-			cueText,
-		)
-		idx++
+	for i, c := range subtitleCues(tl, subtitleLineChars(vp)) {
+		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", i+1, formatSubTime(c.start, ','), formatSubTime(c.end, ','), c.text)
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
-// WriteVTT writes WebVTT subtitles timed to each spoken beat.
-func WriteVTT(tl Timeline, path string) error {
+// WriteVTT writes WebVTT subtitles: short cues timed within each spoken beat.
+func WriteVTT(tl Timeline, vp scene.Viewport, path string) error {
 	var b strings.Builder
 	b.WriteString("WEBVTT\n\n")
-	for _, beat := range tl.Beats {
-		cueText := normalizeCueText(beat.Say)
-		if cueText == "" || beat.AudioDuration <= 0 {
-			continue
-		}
-		end := beat.AudioStart + beat.AudioDuration
-		fmt.Fprintf(&b, "%s --> %s\n%s\n\n",
-			formatSubTime(beat.AudioStart, '.'),
-			formatSubTime(end, '.'),
-			cueText,
-		)
+	for _, c := range subtitleCues(tl, subtitleLineChars(vp)) {
+		fmt.Fprintf(&b, "%s --> %s\n%s\n\n", formatSubTime(c.start, '.'), formatSubTime(c.end, '.'), c.text)
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o600)
-}
-
-func normalizeCueText(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
 
 // WriteTranscript writes a Markdown transcript with chapter headings and beat timestamps.

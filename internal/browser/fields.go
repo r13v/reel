@@ -138,7 +138,7 @@ func (s *Session) runFill(ctx context.Context, f scene.FillAction) error {
 	if !out.Text {
 		return sleepCtx(ctx, 180*time.Millisecond)
 	}
-	if err := s.click(ctx, scene.PointerAction{Locator: f.Into}, 1); err != nil {
+	if err := s.click(ctx, scene.PointerAction{Locator: f.Into}, 1, false); err != nil {
 		return err
 	}
 	if err := s.clearField(ctx, f.Into); err != nil {
@@ -186,7 +186,7 @@ func (s *Session) runCheck(ctx context.Context, loc scene.Locator, want bool) er
 	if st.Disabled {
 		return fmt.Errorf("%s: %s is disabled", verb, formatLocator(loc))
 	}
-	if err := s.click(ctx, scene.PointerAction{Locator: loc}, 1); err != nil {
+	if err := s.click(ctx, scene.PointerAction{Locator: loc}, 1, false); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(2 * time.Second)

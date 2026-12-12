@@ -28,8 +28,9 @@
       100% { opacity: 0; transform: scale(1.3); }
     }
     #__hud {
-      position: fixed; left: 50%; bottom: 44px; z-index: 2147483645; pointer-events: none;
-      transform: translate(-50%, 8px); opacity: 0;
+      --hud-x: 0; --hud-y: 8px;
+      position: fixed; z-index: 2147483645; pointer-events: none;
+      transform: translate(var(--hud-x), var(--hud-y)); opacity: 0;
       display: inline-flex; align-items: center; gap: 8px;
       padding: 12px 22px; border-radius: 12px;
       background: color-mix(in srgb, var(--reel-bg, #09090b) 90%, transparent);
@@ -40,7 +41,12 @@
       letter-spacing: 0.02em;
       transition: opacity .12s ease-out, transform .12s ease-out;
     }
-    #__hud.show { opacity: 1; transform: translate(-50%, 0); }
+    #__hud[data-pos^="bottom"] { bottom: 44px; }
+    #__hud[data-pos^="top"] { top: 44px; --hud-y: -8px; }
+    #__hud[data-pos$="left"] { left: 44px; }
+    #__hud[data-pos$="right"] { right: 44px; }
+    #__hud[data-pos="bottom"], #__hud[data-pos="top"] { left: 50%; --hud-x: -50%; }
+    #__hud.show { opacity: 1; transform: translate(var(--hud-x), 0); }
     html { scrollbar-width: none; }
   `;
 
@@ -67,6 +73,7 @@
 
   const hud = document.createElement('div');
   hud.id = '__hud';
+  hud.dataset.pos = window.__demoHudPosition;
 
   const place = (x, y) => {
     cur.style.transform = touch ? 'translate(' + x + 'px,' + y + 'px)' : 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';

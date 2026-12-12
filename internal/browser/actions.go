@@ -67,9 +67,9 @@ func (s *Session) runAction(ctx context.Context, a scene.Action, hooks ActionHoo
 func (s *Session) runInputAction(ctx context.Context, a scene.Action) error {
 	switch {
 	case a.Click != nil:
-		return s.click(ctx, *a.Click, 1)
+		return s.click(ctx, *a.Click, 1, a.HUD == nil)
 	case a.DblClick != nil:
-		return s.click(ctx, *a.DblClick, 2)
+		return s.click(ctx, *a.DblClick, 2, a.HUD == nil)
 	case a.Hover != nil:
 		return s.hover(ctx, *a.Hover)
 	case a.Move != nil:
@@ -83,7 +83,7 @@ func (s *Session) runInputAction(ctx context.Context, a scene.Action) error {
 	case a.Uncheck != nil:
 		return s.runCheck(ctx, *a.Uncheck, false)
 	case a.Key != "":
-		return s.PressKey(ctx, a.Key)
+		return s.PressKey(ctx, a.Key, a.HUD == nil)
 	case a.Select != nil:
 		return s.runSelect(ctx, *a.Select)
 	case a.Drag != nil:
@@ -176,7 +176,7 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 	if string(res.Result.Value) == "true" {
 		return fmt.Errorf("type: %s has a picker in place of text; use fill", formatLocator(t.Into))
 	}
-	if err := s.click(ctx, scene.PointerAction{Locator: t.Into}, 1); err != nil {
+	if err := s.click(ctx, scene.PointerAction{Locator: t.Into}, 1, false); err != nil {
 		return err
 	}
 	if t.Clear {
@@ -201,8 +201,8 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 	return nil
 }
 
-// PressKey dispatches a key or chord via CDP and triggers the on-screen key HUD.
-func (s *Session) PressKey(ctx context.Context, spec string) error {
+// PressKey dispatches a key or chord via CDP. With hud set, it also shows the chord on the key HUD.
+func (s *Session) PressKey(ctx context.Context, spec string, hud bool) error {
 	kd, err := scene.ParseKeyChord(spec)
 	if err != nil {
 		return err
@@ -212,7 +212,7 @@ func (s *Session) PressKey(ctx context.Context, spec string) error {
 	defer cancel()
 
 	// Show keystroke HUD on screen before dispatching so it's captured in video.
-	if err := showKeyHUD(callCtx, kd.HUD); err != nil {
+	if err := s.showKeyHUD(callCtx, kd.HUD, hud); err != nil {
 		return err
 	}
 	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
