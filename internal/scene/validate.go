@@ -15,7 +15,6 @@ var (
 	validPositions = []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"}
 )
 
-// ValidateHexColor verifies that v is a strict #RRGGBB hex color.
 func ValidateHexColor(v string) error {
 	if len(v) != 7 || v[0] != '#' {
 		return fmt.Errorf("invalid hex color %q (expected #RRGGBB)", v)
@@ -29,7 +28,6 @@ func ValidateHexColor(v string) error {
 	return nil
 }
 
-// Validate checks that any non-empty Theme colors are valid #RRGGBB hex values.
 func (t Theme) Validate() error {
 	for _, pair := range []struct {
 		field string
@@ -49,7 +47,6 @@ func (t Theme) Validate() error {
 	return nil
 }
 
-// Validate checks every scene field before browser launch or TTS synthesis.
 func (s *Scene) Validate() error {
 	if len(s.Beats) == 0 {
 		return errors.New("beats must not be empty")
@@ -595,7 +592,6 @@ func validateExpectAction(e ExpectAction) error {
 	return nil
 }
 
-// picksOne reports whether l selects one of several matches by position.
 func (l Locator) picksOne() bool {
 	return l.Nth != nil || l.First || l.Last
 }
@@ -655,7 +651,6 @@ func validateTabAction(t TabAction) error {
 	return nil
 }
 
-// StartTime returns the start time of the scene clock.
 func (c Clock) StartTime() (time.Time, error) {
 	t, err := time.Parse(time.RFC3339, c.Start)
 	if err != nil {
@@ -697,7 +692,6 @@ func (s *Scene) validateAuth() error {
 	return nil
 }
 
-// actionLists returns the setup and the do list of each beat.
 func (s *Scene) actionLists() [][]Action {
 	lists := [][]Action{s.Setup}
 	for _, b := range s.Beats {

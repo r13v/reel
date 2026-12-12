@@ -22,7 +22,6 @@ import (
 	"github.com/r13v/reel/skill"
 )
 
-// version is set at release build time via -ldflags "-X main.version=...".
 var version = "dev"
 
 const helpText = `reel — record narrated 60fps web app walkthrough videos from a YAML scene
@@ -232,7 +231,6 @@ func runRecord(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Verify Chrome before calling any TTS API.
 	if _, err := browser.CheckChrome(ctx); err != nil {
 		return err
 	}
@@ -387,7 +385,6 @@ func captureSceneInputs(
 		return nil, err
 	}
 
-	// Shut Chrome down gracefully before rendering so cookies flush to disk immediately.
 	if err := sess.Close(); err != nil {
 		return nil, fmt.Errorf("close Chrome cleanly: %w", err)
 	}
@@ -490,8 +487,6 @@ func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp sce
 	}
 }
 
-// resetFailDir removes the fail report of an earlier run from outDir, and returns the
-// directory for the report of this run.
 func resetFailDir(outDir string) (string, error) {
 	dir := filepath.Join(outDir, "fail")
 	if err := os.RemoveAll(dir); err != nil {
@@ -500,8 +495,6 @@ func resetFailDir(outDir string) (string, error) {
 	return dir, nil
 }
 
-// failWithReport writes the fail report of err, the error of a scene step, to dir and
-// names the report in the returned error.
 func failWithReport(sess *browser.Session, dir string, err error) error {
 	if errors.Is(err, context.Canceled) {
 		return err

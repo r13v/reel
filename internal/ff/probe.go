@@ -7,7 +7,6 @@ import (
 	"github.com/Eyevinn/mp4ff/mp4"
 )
 
-// ProbeInfo summarizes container, video, audio, and chapter metadata read via mp4ff.
 type ProbeInfo struct {
 	Duration time.Duration
 	Video    *VideoTrack
@@ -15,7 +14,6 @@ type ProbeInfo struct {
 	Chapters []Chapter
 }
 
-// VideoTrack describes the primary video stream.
 type VideoTrack struct {
 	Codec                   string
 	Width                   uint16
@@ -32,17 +30,14 @@ type VideoTrack struct {
 	FPS                     float64
 }
 
-// IsBT709 reports whether the video colr box declares BT.709 primaries, transfer, and matrix.
 func (v *VideoTrack) IsBT709() bool {
 	return v.ColorPrimaries == 1 && v.TransferCharacteristics == 1 && v.MatrixCoefficients == 1
 }
 
-// IsSquarePixels reports whether SAR is 1:1.
 func (v *VideoTrack) IsSquarePixels() bool {
 	return v.SARNum == v.SARDen && v.SARNum > 0
 }
 
-// AudioTrack describes the primary audio stream.
 type AudioTrack struct {
 	Codec      string
 	SampleRate uint32
@@ -51,13 +46,11 @@ type AudioTrack struct {
 	Samples    uint32
 }
 
-// Chapter represents an MP4 chapter entry.
 type Chapter struct {
 	Start time.Duration
 	Title string
 }
 
-// Probe reads MP4 metadata directly using mp4ff without ffprobe.
 func Probe(path string) (*ProbeInfo, error) {
 	f, err := mp4.ReadMP4File(path)
 	if err != nil {
@@ -126,7 +119,6 @@ func probeVideoEntry(entry mp4.Box, dur time.Duration, durSec float64, samples u
 	if durSec > 0 {
 		vt.FPS = float64(samples) / durSec
 	}
-	// Always take coded dimensions from VisualSampleEntryBox, never tkhd.
 	v, ok := entry.(*mp4.VisualSampleEntryBox)
 	if !ok {
 		return vt
@@ -163,7 +155,6 @@ func probeAudioEntry(entry mp4.Box, dur time.Duration, samples uint32) *AudioTra
 }
 
 func probeChapters(moov *mp4.MoovBox) []Chapter {
-	// Read chapters from moov/udta/chpl (written by ffmpeg ffmetadata).
 	var chapters []Chapter
 	for _, ch := range moov.Children {
 		udta, ok := ch.(*mp4.UdtaBox)

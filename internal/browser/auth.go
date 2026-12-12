@@ -14,14 +14,11 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// Auth is the auth state of a scene, ready for the browser: no ${VAR} is left in the header
-// values. reel never prints the header values or the cookies.
 type Auth struct {
 	Headers map[string]string
 	Storage *StorageState
 }
 
-// StorageState is the content of a Playwright storage state file.
 type StorageState struct {
 	Cookies []storageCookie `json:"cookies"`
 	Origins []storageOrigin `json:"origins"`
@@ -32,7 +29,7 @@ type storageCookie struct {
 	Value    string  `json:"value"`
 	Domain   string  `json:"domain"`
 	Path     string  `json:"path"`
-	Expires  float64 `json:"expires"` // seconds since the epoch; -1 for a session cookie
+	Expires  float64 `json:"expires"`
 	HTTPOnly bool    `json:"httpOnly"`
 	Secure   bool    `json:"secure"`
 	SameSite string  `json:"sameSite"`
@@ -46,7 +43,6 @@ type storageOrigin struct {
 	} `json:"localStorage"`
 }
 
-// ReadStorageState reads a Playwright storage state file.
 func ReadStorageState(path string) (*StorageState, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -64,15 +60,10 @@ func ReadStorageState(path string) (*StorageState, error) {
 	return &st, nil
 }
 
-// storageSeedPath is the path of the empty page of an origin on which reel writes the
-// localStorage of the storage state. The Fetch domain answers its request, so the server never
-// gets it.
 const storageSeedPath = "/__reel_storage__"
 
 const storageSeedPage = "<!doctype html><title>reel</title>"
 
-// applyAuth sets the auth state of the scene before its first navigation. The headers go on the
-// requests of every tab to the origin of the scene url, through the Fetch domain of the browser.
 func (s *Session) applyAuth(ctx context.Context) error {
 	a := s.auth
 	if a == nil {
@@ -109,7 +100,6 @@ func (s *Session) applyAuth(ctx context.Context) error {
 		}
 	}
 	if len(seeds) > 0 {
-		// The seed pages are done; only the headers stay.
 		if err := s.setInterceptPatterns(headerPatterns); err != nil {
 			return fmt.Errorf("auth: end the localStorage setup: %w", err)
 		}
@@ -117,14 +107,10 @@ func (s *Session) applyAuth(ctx context.Context) error {
 	return nil
 }
 
-// interceptRequests pauses the requests that match patterns, in every tab, and answers them:
-// a seed URL with the empty seed page, any other with the auth headers.
 func (s *Session) interceptRequests(patterns []*fetch.RequestPattern, seeds map[string]bool) error {
 	browserCtx := s.tabs[0].ctx
 	if err := chromedp.ListenBrowser(browserCtx, func(ev any) {
 		if e, ok := ev.(*fetch.EventRequestPaused); ok {
-			// The listener runs on the goroutine that reads CDP messages, so it must not wait
-			// for the reply of a command.
 			go s.answerPaused(browserCtx, e, seeds[e.Request.URL])
 		}
 	}); err != nil {
@@ -136,8 +122,6 @@ func (s *Session) interceptRequests(patterns []*fetch.RequestPattern, seeds map[
 	return nil
 }
 
-// setInterceptPatterns makes the Fetch domain of the browser pause the requests that match
-// patterns, or none.
 func (s *Session) setInterceptPatterns(patterns []*fetch.RequestPattern) error {
 	var err error
 	if len(patterns) > 0 {
@@ -148,8 +132,6 @@ func (s *Session) setInterceptPatterns(patterns []*fetch.RequestPattern) error {
 	return err
 }
 
-// answerPaused answers a request that the Fetch domain paused: with the empty seed page, or by
-// sending it on with the auth headers.
 func (s *Session) answerPaused(ctx context.Context, e *fetch.EventRequestPaused, seed bool) {
 	var err error
 	if seed {
@@ -170,8 +152,6 @@ func (s *Session) answerPaused(ctx context.Context, e *fetch.EventRequestPaused,
 	}
 }
 
-// withHeaders returns the headers of a request with the values of extra, which replace the
-// headers of the same name.
 func withHeaders(req network.Headers, extra map[string]string) []*fetch.HeaderEntry {
 	out := make([]*fetch.HeaderEntry, 0, len(req)+len(extra))
 	for name, v := range req {
@@ -195,8 +175,6 @@ func lookupFold(m map[string]string, key string) (string, bool) {
 	return "", false
 }
 
-// setStorage sets the cookies of st, and writes the localStorage of each origin on the empty
-// seed page of that origin.
 func (s *Session) setStorage(ctx context.Context, st *StorageState) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
@@ -237,9 +215,6 @@ func (s *Session) setStorage(ctx context.Context, st *StorageState) error {
 	return nil
 }
 
-// headerPattern returns the Fetch URL pattern of the origin of rawURL. Chrome matches the
-// pattern against canonical URLs, so the scheme and the host are in lower case and a default
-// port is left out.
 func headerPattern(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -247,7 +222,7 @@ func headerPattern(rawURL string) (string, error) {
 	}
 	scheme, host := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname())
 	if strings.Contains(host, ":") {
-		host = "[" + host + "]" // IPv6
+		host = "[" + host + "]"
 	}
 	if port := u.Port(); port != "" && port != map[string]string{"http": "80", "https": "443"}[scheme] {
 		host += ":" + port

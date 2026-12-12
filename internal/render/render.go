@@ -18,17 +18,14 @@ import (
 
 const renderCacheVersion = "reel-render-v3"
 
-// Options controls output and cache directories for rendering.
 type Options struct {
 	OutDir   string
 	CacheDir string
 	Title    string
 	Theme    scene.Theme
-	// Viewport is the device of the scene. The zero value is scene.DesktopViewport.
 	Viewport scene.Viewport
 }
 
-// Result summarizes all artifacts produced by Render.
 type Result struct {
 	Timeline       Timeline
 	VideoPath      string
@@ -38,8 +35,6 @@ type Result struct {
 	CachedBeats    int
 }
 
-// Render builds per-beat video segments (with content-hash caching), applies camera/callout overlays,
-// normalizes audio to loudnorm I=-16 (two-pass), muxes chapters into video.mp4, and writes subtitles + transcript.
 func Render(ctx context.Context, inputs []BeatInput, opts Options) (*Result, error) {
 	if opts.OutDir == "" {
 		return nil, fmt.Errorf("render OutDir must not be empty")
@@ -192,7 +187,6 @@ func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scen
 	}
 
 	durSec := float64(frames) / float64(RenderFPS)
-	// Give concat/loop inputs a tiny pad above target duration so trim=end_frame always receives exact frame count.
 	inputDurSec := durSec + 0.1
 	var args []string
 	args = append(args, "-y", "-loglevel", "error")
@@ -253,8 +247,6 @@ func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scen
 
 func buildBeatFilterGraph(in BeatInput, frames int64, durSec float64, vp scene.Viewport, camOverlayIdx, calloutOverlayIdx int) string {
 	var filters []string
-	// A frame can be larger than the video, which has even sides: Chrome can make the window
-	// wider, and a card rounds up. The crop keeps the top-left, where the page is.
 	w, h := vp.VideoSize()
 	curLabel := "v0"
 	if in.Beat.IsSlide() {
@@ -297,7 +289,6 @@ func overlayFilter(baseLabel string, inputIdx int, outLabel string, startSec flo
 	return fmt.Sprintf("[%s][%d:v]overlay=0:0:shortest=1[%s]", baseLabel, inputIdx, outLabel)
 }
 
-// zoomFilter zooms to target, a rectangle in CSS pixels of the viewport vp.
 func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale float64, target browser.Rect, vp scene.Viewport) string {
 	if scale <= 1.0 {
 		scale = 1.6
@@ -313,7 +304,6 @@ func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale f
 	cx, cy = cx*vp.DeviceScaleFactor, cy*vp.DeviceScaleFactor
 	w, h := vp.VideoSize()
 
-	// Smooth cosine ease-in, hold, cosine ease-out zoom centered on target rect.
 	pExpr := fmt.Sprintf("if(lt(in,%d),0,if(lt(in,%d),0.5-0.5*cos(PI*(in-%d)/%d),if(gt(in,%d),0.5-0.5*cos(PI*(%d-in)/%d),1)))",
 		startFrame, startFrame+ramp, startFrame, ramp, totalFrames-ramp, totalFrames, ramp)
 	zExpr := fmt.Sprintf("1+(%.4f-1)*(%s)", scale, pExpr)
@@ -325,7 +315,6 @@ func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale f
 }
 
 func renderBeatAudio(ctx context.Context, in BeatInput, frames int64, workDir string) (string, error) {
-	// 48000 Hz / 60 fps = exactly 800 audio samples per video frame.
 	samples := frames * (48000 / RenderFPS)
 	durSec := float64(frames) / float64(RenderFPS)
 	outPath := filepath.Join(workDir, fmt.Sprintf("beat_%03d_audio.wav", in.Index))
@@ -357,7 +346,6 @@ func buildLoudnormFilter(ctx context.Context, rawAudioPath string) (string, erro
 		return "", fmt.Errorf("loudnorm pass 1: %w", err)
 	}
 	if strings.EqualFold(stats.InputI, "-inf") {
-		// Completely silent track; pass through unchanged.
 		return "anull", nil
 	}
 	return fmt.Sprintf(

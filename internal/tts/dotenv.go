@@ -10,20 +10,12 @@ import (
 	"github.com/r13v/reel/internal/config"
 )
 
-// Env looks up configuration values with deterministic precedence:
-// 1. process environment ("env")
-// 2. local .env files (".env")
-// 3. user config file (~/.reel/config.yaml or REEL_CONFIG_PATH)
-// Secret values are kept in memory and never logged or written to child environments.
 type Env struct {
 	dotenv       map[string]string
 	configVals   map[string]string
 	configSource string
 }
 
-// LoadEnv reads .env files from the given directories (earlier dirs take precedence)
-// and user config from ~/.reel/config.yaml (or REEL_CONFIG_PATH).
-// Missing files are ignored; unreadable or invalid files return an error.
 func LoadEnv(dirs ...string) (Env, error) {
 	vals := make(map[string]string)
 	seen := make(map[string]bool)
@@ -105,7 +97,6 @@ func populateConfigEnv(cfg *config.Config, dst map[string]string) {
 	}
 }
 
-// Get returns the first non-empty value from process env, .env, or ~/.reel/config.yaml.
 func (e Env) Get(key string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
@@ -116,8 +107,6 @@ func (e Env) Get(key string) string {
 	return e.configVals[key]
 }
 
-// Source returns where key is resolved from ("env", ".env", "~/.reel/config.yaml", or ""),
-// without exposing its value.
 func (e Env) Source(key string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return "env"

@@ -25,49 +25,42 @@ import (
 //go:embed overlay.js
 var overlayJS string
 
-// Options controls how Chrome is launched or attached.
 type Options struct {
 	Headless      bool
 	Attach        bool
 	ProfileDir    string
 	HideSelectors []string
 	Theme         scene.Theme
-	HUD           string // one of scene.HUDPositions or scene.HUDOff; empty means scene.DefaultHUD
-	Auth          *Auth  // applied before the first navigation of a scene
-	// Viewport is the device of the scene. The zero value is scene.DesktopViewport.
-	Viewport scene.Viewport
+	HUD           string
+	Auth          *Auth
+	Viewport      scene.Viewport
 }
 
-// Session drives a single Chrome window/tab over CDP.
 type Session struct {
-	allocCancel   context.CancelFunc
-	ctx           context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
-	tabCancel     context.CancelFunc
-	unlock        func()
-	watch         *pageWatch
-	baseURL       string
-	hideSelectors []string
-	theme         scene.Theme
-	hud           string
-	x             float64
-	y             float64
-	dragging      bool // the left button or the finger is held down by a drag
-	screen        screen
-	// tabs are the tabs of the scene in the order they opened; active is the one that s.ctx drives.
-	tabs       []*tab
-	active     *tab
-	tabsMu     sync.Mutex
-	clock      *clockState // nil when the scene has no clock
-	auth       *Auth
-	screencast *screencastRecorder // the running recorder, which follows tab switches
-	// actionStart and prevActionStart are when the current and the previous action started.
+	allocCancel     context.CancelFunc
+	ctx             context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
+	tabCancel       context.CancelFunc
+	unlock          func()
+	watch           *pageWatch
+	baseURL         string
+	hideSelectors   []string
+	theme           scene.Theme
+	hud             string
+	x               float64
+	y               float64
+	dragging        bool
+	screen          screen
+	tabs            []*tab
+	active          *tab
+	tabsMu          sync.Mutex
+	clock           *clockState
+	auth            *Auth
+	screencast      *screencastRecorder
 	actionStart     time.Time
 	prevActionStart time.Time
 	closed          bool
 }
 
-// Open verifies Chrome, launches (or attaches to) Chrome, sizes its window to the frames of
-// the scene device, and installs the device emulation and the cursor/ring/HUD overlay script.
 func Open(ctx context.Context, opts Options) (*Session, error) {
 	vp := opts.Viewport.OrDesktop()
 	if _, err := CheckChrome(ctx); err != nil {
@@ -79,8 +72,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		allocCancel context.CancelFunc
 		unlock      func()
 	)
-	// Decouple allocator lifecycle from caller ctx so SIGINT/cancellation still lets
-	// chromedp.Cancel send Browser.close and flush cookies cleanly to disk.
 	baseCtx := context.WithoutCancel(ctx)
 
 	if opts.Attach {
@@ -118,8 +109,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 			chromedp.Flag("hide-scrollbars", true),
 		)
 		if opts.Headless {
-			// Chrome on Linux captures a screencast at the device pixel ratio of the window and
-			// ignores the scale of the emulated device, so the window gets the scale of the device.
 			execOpts = append(execOpts, chromedp.Flag("force-device-scale-factor", strconv.FormatFloat(vp.DeviceScaleFactor, 'g', -1, 64)))
 		} else {
 			execOpts = append(execOpts, chromedp.VisibleWindow)
@@ -141,9 +130,8 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		theme:         scene.DefaultTheme().Merge(opts.Theme),
 		hud:           cmp.Or(opts.HUD, scene.DefaultHUD),
 		auth:          opts.Auth,
-		// The cursor starts right of and below the center of the viewport.
-		x: float64(vp.Width) * 1200 / 1920,
-		y: float64(vp.Height) * 650 / 1080,
+		x:             float64(vp.Width) * 1200 / 1920,
+		y:             float64(vp.Height) * 650 / 1080,
 	}
 
 	cleanupOnErr := func(err error) (*Session, error) {
@@ -151,7 +139,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		return nil, err
 	}
 
-	// Ensure the target is initialized before Browser.getWindowForTarget.
 	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err != nil {
 		return cleanupOnErr(fmt.Errorf("initialize browser target: %w", err))
 	}
@@ -176,7 +163,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	return s, nil
 }
 
-// overlayScript returns the source of the cursor/ring/HUD overlay with the hide selectors and the theme.
 func (s *Session) overlayScript() (string, error) {
 	var script strings.Builder
 	if len(s.hideSelectors) > 0 {
@@ -207,8 +193,6 @@ func (s *Session) overlayScript() (string, error) {
 	return script.String(), nil
 }
 
-// prepareTab sets up tab t before reel uses it: the overlay and the page clock for each new
-// document, and the page watch.
 func (s *Session) prepareTab(t *tab) error {
 	if err := s.screen.emulatePage(t.ctx); err != nil {
 		return err
@@ -217,9 +201,6 @@ func (s *Session) prepareTab(t *tab) error {
 	if err != nil {
 		return err
 	}
-	// A page CSP with a nonce or a hash in style-src blocks the overlay <style>, and the cursor,
-	// the click ring, and the key HUD lose their styles. The bypass also applies to the tab of an
-	// --attach session until reel closes it.
 	if _, err := call(t.ctx, page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}); err != nil {
 		return fmt.Errorf("bypass page CSP for the overlay: %w", err)
 	}
@@ -239,7 +220,6 @@ func (s *Session) prepareTab(t *tab) error {
 	return nil
 }
 
-// SetTheme updates the active overlay theme (used for the keystroke HUD) on future and current documents.
 func (s *Session) SetTheme(theme scene.Theme) error {
 	s.theme = scene.DefaultTheme().Merge(theme)
 	themeRaw, err := json.Marshal(struct {
@@ -260,13 +240,10 @@ func (s *Session) SetTheme(theme scene.Theme) error {
 	return err
 }
 
-// SetBaseURL sets the base URL used to resolve relative goto paths.
 func (s *Session) SetBaseURL(raw string) {
 	s.baseURL = raw
 }
 
-// bindContext returns a child of the live chromedp tab context that cancels when ctx cancels,
-// without terminating the underlying browser session so Close can still flush cookies.
 func (s *Session) bindContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	callCtx, cancel := context.WithCancel(s.ctx)
 	stop := context.AfterFunc(ctx, cancel)
@@ -276,8 +253,6 @@ func (s *Session) bindContext(ctx context.Context) (context.Context, context.Can
 	}
 }
 
-// Navigate loads rawURL (resolving relative paths against baseURL), verifies the injected
-// overlay script is active, applies hide selectors, and places the cursor.
 func (s *Session) Navigate(ctx context.Context, rawURL string) error {
 	target, err := s.resolveURL(rawURL)
 	if err != nil {
@@ -294,8 +269,6 @@ func (s *Session) Navigate(ctx context.Context, rawURL string) error {
 	if err := s.verifyOverlay(); err != nil {
 		return err
 	}
-	// Place cursor at its current position so it is immediately visible on screen. A touch screen
-	// has no cursor.
 	if s.screen.vp.HasTouch {
 		return nil
 	}
@@ -358,7 +331,6 @@ func (s *Session) verifyOverlay() error {
 	return nil
 }
 
-// Close shuts Chrome (or the attached tab) down gracefully via chromedp.Cancel so cookies flush to disk.
 func (s *Session) Close() error {
 	if s.closed {
 		return nil
@@ -368,7 +340,6 @@ func (s *Session) Close() error {
 	s.tabsMu.Lock()
 	tabs := append([]*tab(nil), s.tabs...)
 	s.tabsMu.Unlock()
-	// The first tab owns the browser, so it closes last.
 	for _, t := range tabs[1:] {
 		if t.cancel != nil {
 			t.cancel()
@@ -387,9 +358,6 @@ func (s *Session) Close() error {
 	return closeErr
 }
 
-// closeBrowser shuts the browser of a tab context down gracefully via chromedp.Cancel.
-// A browser that never started has nothing to close, and chromedp.Cancel would take
-// its allocation token, so the cancel func of the tab context would wait forever.
 func closeBrowser(tabCtx context.Context) error {
 	if chromedp.FromContext(tabCtx).Browser == nil {
 		return nil
@@ -397,8 +365,6 @@ func closeBrowser(tabCtx context.Context) error {
 	return chromedp.Cancel(tabCtx)
 }
 
-// OpenInteractive opens visible Chrome on profileDir for manual login/setup and waits
-// until the user closes Chrome or ctx is cancelled.
 func OpenInteractive(ctx context.Context, profileDir, startURL string) error {
 	if _, err := CheckChrome(ctx); err != nil {
 		return err

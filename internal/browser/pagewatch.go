@@ -17,20 +17,16 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// pageLogLimit is how many recent entries of each kind the fail report keeps.
 const pageLogLimit = 50
 
-// pageWatch follows the events of the recorded tab. It answers native JavaScript dialogs,
-// because an open dialog blocks every CDP call to the page, and it keeps the recent
-// console errors, uncaught exceptions, and failed responses for the fail report.
 type pageWatch struct {
 	mu         sync.Mutex
-	handlers   []scene.DialogAction // armed by dialog actions, answered in order
+	handlers   []scene.DialogAction
 	dialogErr  error
 	console    []string
 	exceptions []string
 	responses  []string
-	seen       []seenResponse // every response, for wait.response
+	seen       []seenResponse
 }
 
 func (s *Session) startPageWatch(tabCtx context.Context) error {
@@ -39,8 +35,6 @@ func (s *Session) startPageWatch(tabCtx context.Context) error {
 		switch e := ev.(type) {
 		case *page.EventJavascriptDialogOpening:
 			params := w.answerDialog(e)
-			// The listener runs on the goroutine that reads CDP messages, so it must not wait
-			// for the reply of a command.
 			go func() {
 				if _, err := call(tabCtx, page.HandleJavaScriptDialog, params); err != nil {
 					w.setDialogErr(fmt.Errorf("answer %s dialog %q: %w", e.Type, e.Message, err))
@@ -61,7 +55,6 @@ func (s *Session) startPageWatch(tabCtx context.Context) error {
 	})
 }
 
-// answerDialog consumes the first armed dialog action, or records the dialog as unexpected and dismisses it.
 func (w *pageWatch) answerDialog(e *page.EventJavascriptDialogOpening) page.HandleJavaScriptDialogParams {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -90,14 +83,12 @@ func (w *pageWatch) setDialogErr(err error) {
 	w.setDialogErrLocked(err)
 }
 
-// setDialogErrLocked keeps the first dialog error until takeDialogErr reads it.
 func (w *pageWatch) setDialogErrLocked(err error) {
 	if w.dialogErr == nil {
 		w.dialogErr = err
 	}
 }
 
-// takeDialogErr returns and clears the error of an unexpected dialog.
 func (w *pageWatch) takeDialogErr() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -106,7 +97,6 @@ func (w *pageWatch) takeDialogErr() error {
 	return err
 }
 
-// endDialogScope ends a beat or the setup: an unexpected dialog or an unused dialog action fails it.
 func (w *pageWatch) endDialogScope() error {
 	if err := w.takeDialogErr(); err != nil {
 		return err
@@ -129,7 +119,6 @@ func (w *pageWatch) add(list *[]string, entry string) {
 	*list = append(*list, entry)
 }
 
-// logs returns copies of the recent console errors, exceptions, and failed responses.
 func (w *pageWatch) logs() (console, exceptions, responses []string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -167,8 +156,6 @@ func formatException(d *cdpruntime.ExceptionDetails) string {
 	return d.Text
 }
 
-// checkDialog returns the error of an unexpected dialog that opened during the step that
-// returned err. The dialog explains a failure of the step, so it comes first.
 func (s *Session) checkDialog(err error) error {
 	if dErr := s.watch.takeDialogErr(); dErr != nil {
 		if err != nil {
@@ -179,7 +166,6 @@ func (s *Session) checkDialog(err error) error {
 	return err
 }
 
-// seenLimit is how many recent responses wait.response can match.
 const seenLimit = 500
 
 type seenResponse struct {
@@ -197,8 +183,6 @@ func (w *pageWatch) addSeen(r seenResponse) {
 	w.seen = append(w.seen, r)
 }
 
-// sawResponse reports whether a response whose URL matches pattern, with status when it is not
-// zero, arrived after since.
 func (w *pageWatch) sawResponse(pattern string, status int, since time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -10,13 +10,9 @@ import (
 	"sync"
 )
 
-// devicesJSON is the device list of Playwright (see devices.NOTICE).
-//
 //go:embed devices.json
 var devicesJSON []byte
 
-// Emulation sets the device that the scene emulates, with the names and the meaning of the
-// Playwright context options. Device picks a Playwright device; the other fields override it.
 type Emulation struct {
 	Device            string   `yaml:"device,omitempty"`
 	Viewport          *Size    `yaml:"viewport,omitempty"`
@@ -26,27 +22,22 @@ type Emulation struct {
 	UserAgent         string   `yaml:"userAgent,omitempty"`
 }
 
-// Size is a width and a height in CSS pixels.
 type Size struct {
 	Width  int `json:"width" yaml:"width"`
 	Height int `json:"height" yaml:"height"`
 }
 
-// Viewport is the resolved device of a scene. The page is Width x Height CSS pixels, and the
-// video has DeviceScaleFactor device pixels for each CSS pixel.
 type Viewport struct {
 	Width             int
 	Height            int
 	DeviceScaleFactor float64
 	IsMobile          bool
 	HasTouch          bool
-	UserAgent         string // empty keeps the user agent of Chrome
+	UserAgent         string
 }
 
-// DesktopViewport is the viewport of a scene that sets no device.
 var DesktopViewport = Viewport{Width: 1920, Height: 1080, DeviceScaleFactor: 1}
 
-// OrDesktop returns v, or DesktopViewport when v is the zero value.
 func (v Viewport) OrDesktop() Viewport {
 	if v == (Viewport{}) {
 		return DesktopViewport
@@ -54,13 +45,10 @@ func (v Viewport) OrDesktop() Viewport {
 	return v
 }
 
-// FrameSize returns the size of a captured frame in device pixels.
 func (v Viewport) FrameSize() (int, int) {
 	return int(float64(v.Width)*v.DeviceScaleFactor + 0.5), int(float64(v.Height)*v.DeviceScaleFactor + 0.5)
 }
 
-// VideoSize returns the size of the video: the frame size rounded down to even numbers, which
-// H.264 with yuv420p needs.
 func (v Viewport) VideoSize() (int, int) {
 	w, h := v.FrameSize()
 	return w &^ 1, h &^ 1
@@ -70,7 +58,6 @@ func (e Emulation) isZero() bool {
 	return e == Emulation{}
 }
 
-// playwrightDevice is one entry of devices.json.
 type playwrightDevice struct {
 	UserAgent         string  `json:"userAgent"`
 	Viewport          Size    `json:"viewport"`
@@ -87,7 +74,6 @@ var devices = sync.OnceValue(func() map[string]playwrightDevice {
 	return m
 })
 
-// Viewport resolves the device of the scene.
 func (s *Scene) Viewport() (Viewport, error) {
 	e := s.Emulation
 	v := DesktopViewport
@@ -128,7 +114,6 @@ func (s *Scene) Viewport() (Viewport, error) {
 	return v, nil
 }
 
-// deviceHint names the Playwright devices whose names contain the first word of name.
 func deviceHint(name string) string {
 	word := strings.ToLower(strings.Fields(name + " x")[0])
 	var names []string
@@ -147,7 +132,6 @@ func deviceHint(name string) string {
 	return ", such as \"" + strings.Join(names, "\", \"") + "\""
 }
 
-// validateTouch rejects the mouse actions that a touch screen does not have.
 func (s *Scene) validateTouch() error {
 	v, err := s.Viewport()
 	if err != nil {

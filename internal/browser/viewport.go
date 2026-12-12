@@ -15,22 +15,13 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// screen is how reel shows the scene device in a Chrome window. A screencast frame has the
-// pixels of the window, so the window has the size of a video frame, and the emulated page is
-// scaled to fill it from the top-left corner. Chrome can make the window larger, such as to its
-// minimum width of 500, and the render crops the frames to the video.
 type screen struct {
-	vp scene.Viewport
-	// windowW and windowH are the size of the window contents in window CSS pixels.
+	vp               scene.Viewport
 	windowW, windowH int
-	// dpr is the device pixel ratio of the window.
-	dpr float64
-	// scale is the size of one emulated device pixel in window CSS pixels.
-	scale float64
+	dpr              float64
+	scale            float64
 }
 
-// newScreen fits vp to a window whose device pixel ratio is windowDPR: the deviceScaleFactor of
-// vp in headless Chrome, and the ratio of the screen in a visible window, such as 2 on Retina.
 func newScreen(vp scene.Viewport, windowDPR float64) screen {
 	fw, fh := vp.FrameSize()
 	w := int(math.Ceil(float64(fw) / windowDPR))
@@ -44,7 +35,6 @@ func newScreen(vp scene.Viewport, windowDPR float64) screen {
 	}
 }
 
-// windowDPR reads the device pixel ratio of the window of the tab, before reel emulates a device in it.
 func windowDPR(ctx context.Context) (float64, error) {
 	dpr, err := run(ctx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[float64](`devicePixelRatio`))
 	if err != nil {
@@ -53,8 +43,6 @@ func windowDPR(ctx context.Context) (float64, error) {
 	return dpr, nil
 }
 
-// fitWindow sizes the window of the tab of ctx to the screen. Chrome resizes only a window in
-// the normal state, and it opens a window maximized when the screen is smaller than the window.
 func (sc screen) fitWindow(ctx context.Context) error {
 	win, err := callBrowser(ctx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{
 		TargetID: chromedp.FromContext(ctx).Target.TargetID,
@@ -80,9 +68,6 @@ func (sc screen) fitWindow(ctx context.Context) error {
 	return nil
 }
 
-// pageMetrics are the device metrics of the scene viewport. An overlay of the page has the
-// viewport of the page, but not the mobile layout, which would zoom out a page without
-// <meta name="viewport">.
 func (sc screen) pageMetrics(mobile bool) emulation.SetDeviceMetricsOverrideParams {
 	return emulation.SetDeviceMetricsOverrideParams{
 		Width:             int64(sc.vp.Width),
@@ -93,7 +78,6 @@ func (sc screen) pageMetrics(mobile bool) emulation.SetDeviceMetricsOverridePara
 	}
 }
 
-// emulatePage sets the scene device in the page of ctx: its viewport, touch screen, and user agent.
 func (sc screen) emulatePage(ctx context.Context) error {
 	if _, err := call(ctx, emulation.SetDeviceMetricsOverride, sc.pageMetrics(sc.vp.IsMobile)); err != nil {
 		return fmt.Errorf("emulate the %dx%d viewport: %w", sc.vp.Width, sc.vp.Height, err)
@@ -115,9 +99,6 @@ func (sc screen) emulatePage(ctx context.Context) error {
 	return nil
 }
 
-// cardMetrics are the device metrics of a card or a diff slide: a viewport whose short side is
-// 1080 CSS pixels, drawn at the frame size. The long side rounds up, so that the card covers the
-// video. The slide CSS is in pixels of a 1920x1080 screen, which it is on the desktop.
 func (sc screen) cardMetrics() emulation.SetDeviceMetricsOverrideParams {
 	fw, fh := sc.vp.FrameSize()
 	dsf := float64(min(fw, fh)) / 1080
@@ -129,16 +110,10 @@ func (sc screen) cardMetrics() emulation.SetDeviceMetricsOverrideParams {
 	}
 }
 
-// emulatesDevice reports whether a page loaded before reel set up its tab can differ from the
-// page in the scene device: the device is not the desktop, or the window is not the viewport,
-// such as a 960x540 window of a Retina screen for the 1920x1080 desktop.
 func (sc screen) emulatesDevice() bool {
 	return sc.vp != scene.DesktopViewport || sc.scale != 1
 }
 
-// checkFrame returns an error when the JPEG frame is smaller than the video. This happens only
-// with --attach: the visible window does not fit the screen, or Chrome on Linux ignores the
-// scale of the emulated device.
 func (sc screen) checkFrame(data []byte) error {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -152,9 +127,6 @@ func (sc screen) checkFrame(data []byte) error {
 	return nil
 }
 
-// scaledFrame reports whether Chrome scaled the JPEG frame down from the size in its metadata,
-// which is in window CSS pixels. Chrome sometimes scales a frame to the emulated screen, such as
-// a 500x640 window of a 320x640 viewport to 320x410, which the render cannot crop to the video.
 func (sc screen) scaledFrame(data []byte, m *page.ScreencastFrameMetadata) (bool, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -163,8 +135,6 @@ func (sc screen) scaledFrame(data []byte, m *page.ScreencastFrameMetadata) (bool
 	return float64(cfg.Width) < math.Floor(m.DeviceWidth*sc.dpr) || float64(cfg.Height) < math.Floor(m.DeviceHeight*sc.dpr), nil
 }
 
-// inputPoint converts a point in CSS pixels of the page to the point of an Input event, which
-// is in CSS pixels of the window: the page is scaled to fill the window.
 func (sc screen) inputPoint(x, y float64) (float64, float64) {
 	return x * sc.scale, y * sc.scale
 }

@@ -152,7 +152,6 @@ beats:
 	checkPointerOptions(t, s.Beats[2].Do)
 }
 
-// checkPointerOptions checks the inline locator and options of click, wheel, and drag.
 func checkPointerOptions(t *testing.T, do []Action) {
 	t.Helper()
 	if c := do[7].Click; c == nil || c.CSS != "canvas" || *c.Position.RY != 0.25 || c.Button != "right" || len(c.Modifiers) != 2 {

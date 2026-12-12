@@ -9,7 +9,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// WriteSRT writes SubRip subtitles: short cues timed within each spoken beat.
 func WriteSRT(tl Timeline, vp scene.Viewport, path string) error {
 	var b strings.Builder
 	for i, c := range subtitleCues(tl, subtitleLineChars(vp)) {
@@ -18,7 +17,6 @@ func WriteSRT(tl Timeline, vp scene.Viewport, path string) error {
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
-// WriteVTT writes WebVTT subtitles: short cues timed within each spoken beat.
 func WriteVTT(tl Timeline, vp scene.Viewport, path string) error {
 	var b strings.Builder
 	b.WriteString("WEBVTT\n\n")
@@ -28,7 +26,6 @@ func WriteVTT(tl Timeline, vp scene.Viewport, path string) error {
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
-// WriteTranscript writes a Markdown transcript with chapter headings and beat timestamps.
 func WriteTranscript(tl Timeline, title, path string) error {
 	var b strings.Builder
 	if title == "" {
@@ -60,7 +57,6 @@ func WriteTranscript(tl Timeline, title, path string) error {
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
-// FormatFFMetadata renders an FFMETADATA1 chapter file for ffmpeg muxing.
 func FormatFFMetadata(tl Timeline) string {
 	var b strings.Builder
 	b.WriteString(";FFMETADATA1\n")

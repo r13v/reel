@@ -10,8 +10,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// locatorPages repeats markup that real apps use: inputs without labels, rows with live
-// counters, a flash message with a close button, Web Components, and nested scrolled frames.
 var locatorPages = map[string]string{
 	"/anchors": `<!doctype html><html><body><div id="out">-</div>
 		<input placeholder="Filter tubes" oninput="document.getElementById('out').textContent = this.value">
@@ -225,7 +223,6 @@ func TestLocators(t *testing.T) {
 	}
 }
 
-// checkFrameRect checks that a button in nested scrolled frames has its rect in the top viewport.
 func checkFrameRect(ctx context.Context, t *testing.T, sess *Session, base string, innerFrame *scene.Locator) {
 	t.Helper()
 	if err := sess.Navigate(ctx, base+"/frames"); err != nil {
@@ -244,8 +241,6 @@ func checkFrameRect(ctx context.Context, t *testing.T, sess *Session, base strin
 	if _, err := sess.RefreshRect(outer); err != nil {
 		t.Fatal(err)
 	}
-	// The button is in the inner frame, which is 40px into the outer frame's content box
-	// (7px border and 11px padding), behind a 3px border.
 	r, o := el.Rect, outer.Rect
 	if got, want := r.X, o.X+7+11+40+3; got != want {
 		t.Fatalf("button x = %v, want %v (outer frame at %+v)", got, want, o)
@@ -253,7 +248,6 @@ func checkFrameRect(ctx context.Context, t *testing.T, sess *Session, base strin
 	if r.Y < o.Y || r.Y+r.H > o.Y+o.H || r.Y+r.H > 1080 {
 		t.Fatalf("button rect %+v is not inside the visible outer frame %+v", r, o)
 	}
-	// camera and callout measure their targets with RefreshRect.
 	if got, err := sess.RefreshRect(el); err != nil || got != r {
 		t.Fatalf("RefreshRect = %+v, %v; want %+v", got, err, r)
 	}

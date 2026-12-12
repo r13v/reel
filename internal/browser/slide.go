@@ -61,7 +61,6 @@ type cardView struct {
 	Theme    themeCSS
 }
 
-// RenderCard renders a title, section, or end card to a PNG of the video size.
 func (s *Session) RenderCard(ctx context.Context, card scene.Card, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -80,7 +79,7 @@ func (s *Session) RenderCard(ctx context.Context, card scene.Card, theme scene.T
 }
 
 type diffLine struct {
-	Kind string // "ctx", "add", "del", "hunk"
+	Kind string
 	Text string
 }
 
@@ -93,7 +92,6 @@ type diffView struct {
 	Theme themeCSS
 }
 
-// RenderDiff runs git diff for base..head on path (resolved from repo root) and renders a PNG code slide of the video size.
 func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Diff, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -180,7 +178,6 @@ type cameraOverlayView struct {
 	Theme          themeCSS
 }
 
-// RenderCameraOverlay renders a transparent RGBA PNG of the video size containing dim and/or highlight overlays.
 func (s *Session) RenderCameraOverlay(ctx context.Context, dim, highlight *Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -210,7 +207,6 @@ type calloutOverlayView struct {
 	Theme themeCSS
 }
 
-// RenderCalloutOverlay renders a transparent RGBA PNG of the video size containing a positioned callout pill.
 func (s *Session) RenderCalloutOverlay(ctx context.Context, callout scene.Callout, target *Rect, theme scene.Theme, outPath string) error {
 	tCSS, err := resolveThemeCSS(theme)
 	if err != nil {
@@ -240,9 +236,6 @@ func (s *Session) padRect(r *Rect, pad float64) *Rect {
 	return &Rect{X: x, Y: y, W: w, H: h}
 }
 
-// computeCalloutPosition places the callout pill in a vw x vh viewport. pw is the width that
-// the positions plan for: 420 in a wide viewport, and the max-width of the pill (100vw - 112px)
-// in a narrow one. m is the margin to the viewport edge.
 func computeCalloutPosition(target *Rect, pos string, vw, vh float64) string {
 	pw := min(420, vw-112)
 	m := min(60, (vw-pw)/2)
@@ -294,7 +287,7 @@ func computeCalloutPosition(target *Rect, pos string, vw, vh float64) string {
 		return fmt.Sprintf("left: %.0fpx; top: %.0fpx;", min(max(target.X, 40), vw-pw-m), min(target.Y+target.H+20, vh-110))
 	case "bottom-right":
 		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-100%%);", max(target.X+target.W, pw+m), min(target.Y+target.H+20, vh-110))
-	default: // bottom
+	default:
 		return fmt.Sprintf("left: %.0fpx; top: %.0fpx; transform: translateX(-50%%);", clampX(cx), min(target.Y+target.H+20, vh-110))
 	}
 }
@@ -320,7 +313,7 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 		return fmt.Errorf("size slide tab: %w", err)
 	}
 	metrics := s.screen.cardMetrics()
-	if transparent { // an overlay of the page
+	if transparent {
 		metrics = s.screen.pageMetrics(false)
 	}
 	if _, err := call(tabCtx, emulation.SetDeviceMetricsOverride, metrics); err != nil {

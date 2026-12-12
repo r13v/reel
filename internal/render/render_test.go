@@ -126,7 +126,6 @@ func TestTimelineAndTextOutputs(t *testing.T) {
 }
 
 func TestFrameQuantizationAndMultilineSubtitles(t *testing.T) {
-	// 15 beats each with non-60fps-aligned duration (1005ms = 60.3 frames -> quantized to 61 frames).
 	inputs := make([]BeatInput, 15)
 	for i := range inputs {
 		inputs[i] = BeatInput{
@@ -145,7 +144,6 @@ func TestFrameQuantizationAndMultilineSubtitles(t *testing.T) {
 	if tl.TotalFrames != 15*61 {
 		t.Fatalf("TotalFrames = %d, want %d", tl.TotalFrames, 15*61)
 	}
-	// Exact cumulative frame check: beat end always equals next beat start and total matches TotalFrames/60.
 	var sumFrames int64
 	for i, b := range tl.Beats {
 		if b.Frames != 61 {
@@ -290,13 +288,10 @@ func writeToneWAV(t *testing.T, path string, dur time.Duration) time.Duration {
 	return pcm.Duration()
 }
 
-// TestRenderPhoneVideo renders the odd-sized frames of a phone at deviceScaleFactor 3 to an
-// even-sized video, and zooms to a target given in CSS pixels of the page.
 func TestRenderPhoneVideo(t *testing.T) {
 	dir := t.TempDir()
 	vp := scene.Viewport{Width: 393, Height: 659, DeviceScaleFactor: 3, IsMobile: true, HasTouch: true}
 
-	// A red square at CSS (100, 100)-(200, 200) of the page is at (300, 300)-(600, 600) of the frame.
 	img := image.NewRGBA(image.Rect(0, 0, 1179, 1977))
 	for y := range 1977 {
 		for x := range 1179 {
@@ -345,7 +340,6 @@ func TestRenderPhoneVideo(t *testing.T) {
 		t.Fatalf("video track %+v, want 1178x1976", info.Video)
 	}
 
-	// In the middle of the beat the zoom holds, and the center of the video shows the square.
 	still := filepath.Join(dir, "still.png")
 	if _, err := ff.Run(ctx, "-y", "-loglevel", "error", "-ss", "1.0", "-i", res.VideoPath, "-frames:v", "1", still); err != nil {
 		t.Fatal(err)

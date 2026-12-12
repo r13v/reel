@@ -13,8 +13,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// reliabilityPages serves one page per scenario of the actionability, dialog, and
-// fail-report checks.
 var reliabilityPages = map[string]string{
 	"/dialogs": `<!doctype html><html><body>
 		<button onclick="alert('hi')">Alert</button>
@@ -75,7 +73,6 @@ var reliabilityPages = map[string]string{
 			<input type="file" data-testid="hidden-file" style="display:none" onchange="document.getElementById('out').textContent = this.files[0].name">
 		</label>
 	</body></html>`,
-	// A checkbox styled the TodoMVC way: the input is transparent and stays on top.
 	"/transparent": `<!doctype html><html><body><div id="out">-</div>
 		<div style="position:relative;padding-left:48px;height:40px">
 			<input class="toggle" type="checkbox" style="opacity:0;position:absolute;left:0;top:0;width:40px;height:40px;margin:0" onchange="document.getElementById('out').textContent = this.checked">
@@ -111,7 +108,6 @@ func openReliabilitySession(t *testing.T) (context.Context, *Session, string) {
 	return openPagesSession(t, reliabilityPages)
 }
 
-// openPagesSession opens a headless session and a server of pages, keyed by path.
 func openPagesSession(t *testing.T, pages map[string]string) (context.Context, *Session, string) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +162,6 @@ func TestDialogs(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `unexpected confirm dialog: "Delete tube?"`) {
 		t.Fatalf("unexpected confirm: got %v", err)
 	}
-	// The unexpected confirm was dismissed, so the page runs on.
 	if err := runActions(ctx, sess, expectOut("cancelled")); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +254,6 @@ func TestFailReport(t *testing.T) {
 	if err := runActions(ctx, sess, scene.Action{Wait: &scene.WaitAction{Locator: scene.Locator{Text: "Broken"}}}); err != nil {
 		t.Fatal(err)
 	}
-	// Wait until the fetch and the timer of the page report their errors.
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if console, exceptions, responses := sess.watch.logs(); len(console) > 0 && len(exceptions) > 0 && len(responses) > 0 {
 			break
@@ -337,7 +331,6 @@ func TestUploadIntoHiddenInput(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// Other actions still need a visible element.
 	if err := runActions(ctx, sess, scene.Action{Hover: &scene.PointerAction{Locator: scene.Locator{TestID: "hidden-file"}}}); err == nil || !strings.Contains(err.Error(), "matched 0 visible elements") {
 		t.Fatalf("hover on a hidden input: got %v", err)
 	}

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// An invalid scene stops the run before Chrome starts. The fail report of an earlier run
-// must be gone anyway, so that it does not explain the wrong failure.
 func TestInvalidSceneRemovesOldFailReport(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("REEL_CONFIG_PATH", filepath.Join(dir, "config.yaml"))

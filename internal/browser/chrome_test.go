@@ -13,7 +13,6 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// TestDisablePasswordManager checks that the other settings of an existing profile stay.
 func TestDisablePasswordManager(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Default", "Preferences")
@@ -38,8 +37,6 @@ func TestDisablePasswordManager(t *testing.T) {
 	}
 }
 
-// TestChromeKeepsPasswordManagerOff checks that Chrome itself loads the preferences
-// and does not reset them at start.
 func TestChromeKeepsPasswordManagerOff(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

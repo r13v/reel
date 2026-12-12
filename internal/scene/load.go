@@ -14,7 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Load reads, merges includes, and validates a scene YAML file.
 func Load(path string) (*Scene, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -124,8 +123,6 @@ func loadIncludes(paths []string, baseDir string, stack []string) (includeFile, 
 	return all, nil
 }
 
-// merge appends the content of inc after the content of f. Theme fields of inc win. Clock and
-// auth can come from one file only.
 func (f *includeFile) merge(inc includeFile) error {
 	if err := mergeOnce(&f.Clock, inc.Clock, "clock"); err != nil {
 		return err

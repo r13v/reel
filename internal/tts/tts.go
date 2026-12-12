@@ -20,14 +20,12 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// PCM holds raw signed 16-bit little-endian interleaved PCM audio.
 type PCM struct {
 	SampleRate int
 	Channels   int
 	Data       []byte
 }
 
-// Duration returns the exact audio duration.
 func (p PCM) Duration() time.Duration {
 	if p.SampleRate <= 0 || p.Channels <= 0 {
 		return 0
@@ -36,7 +34,6 @@ func (p PCM) Duration() time.Duration {
 	return time.Duration(float64(len(p.Data)) / bytesPerSec * float64(time.Second))
 }
 
-// Validate checks that PCM parameters and sample alignment are valid.
 func (p PCM) Validate() error {
 	if p.SampleRate <= 0 {
 		return fmt.Errorf("invalid PCM sample rate: %d", p.SampleRate)
@@ -54,7 +51,6 @@ func (p PCM) Validate() error {
 	return nil
 }
 
-// Request is the uniform input for every TTS provider.
 type Request struct {
 	Text  string
 	Voice string
@@ -62,19 +58,16 @@ type Request struct {
 	Style string
 }
 
-// Provider synthesizes a single narration line to raw 16-bit LE PCM.
 type Provider interface {
 	Synthesize(ctx context.Context, req Request) (PCM, error)
 }
 
-// Result is returned by Synthesizer.Synthesize with cache metadata.
 type Result struct {
 	PCM       PCM
 	CachePath string
 	Cached    bool
 }
 
-// Synthesizer resolves a configured TTS provider and caches WAV outputs by content hash.
 type Synthesizer struct {
 	providerName string
 	voice        string
@@ -85,7 +78,6 @@ type Synthesizer struct {
 	provider     Provider
 }
 
-// Option customizes Synthesizer construction (primarily for tests).
 type Option func(*synthConfig)
 
 type synthConfig struct {
@@ -93,18 +85,14 @@ type synthConfig struct {
 	endpoint string
 }
 
-// WithCacheDir overrides the default UserCacheDir/reel/tts directory.
 func WithCacheDir(dir string) Option {
 	return func(c *synthConfig) { c.cacheDir = dir }
 }
 
-// WithEndpoint overrides the API base URL for testing provider implementations.
 func WithEndpoint(url string) Option {
 	return func(c *synthConfig) { c.endpoint = strings.TrimRight(url, "/") }
 }
 
-// NewSynthesizer builds and validates a TTS synthesizer from scene voice config and env.
-// Missing credentials or model IDs fail immediately.
 func NewSynthesizer(cfg scene.Voice, env Env, opts ...Option) (*Synthesizer, error) {
 	var sc synthConfig
 	for _, opt := range opts {
@@ -229,7 +217,6 @@ func initOpenAISynthesizer(s *Synthesizer, env Env, endpoint string, client *htt
 	return nil
 }
 
-// CacheKey returns the deterministic content hash for a narration line.
 func (s *Synthesizer) CacheKey(text string) string {
 	h := sha256.New()
 	for _, part := range []string{"tts-v2", s.providerName, s.model, s.baseURL, s.voice, s.style, text} {
@@ -239,7 +226,6 @@ func (s *Synthesizer) CacheKey(text string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Synthesize returns PCM audio for text, reading from or populating the content-hash WAV cache.
 func (s *Synthesizer) Synthesize(ctx context.Context, text string) (Result, error) {
 	if strings.TrimSpace(text) == "" {
 		return Result{}, errors.New("TTS text must not be empty")
@@ -281,7 +267,6 @@ func (s *Synthesizer) Synthesize(ctx context.Context, text string) (Result, erro
 	return Result{PCM: pcm, CachePath: cachePath, Cached: false}, nil
 }
 
-// EncodeWAV encodes 16-bit little-endian PCM as a standard RIFF/WAVE file.
 func EncodeWAV(p PCM) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -306,12 +291,12 @@ func EncodeWAV(p PCM) ([]byte, error) {
 
 	buf.WriteString("fmt ")
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1)) // PCM
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
 	_ = binary.Write(&buf, binary.LittleEndian, channels)
 	_ = binary.Write(&buf, binary.LittleEndian, sampleRate)
 	_ = binary.Write(&buf, binary.LittleEndian, byteRate)
 	_ = binary.Write(&buf, binary.LittleEndian, blockAlign)
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(16)) // bits per sample
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
 
 	buf.WriteString("data")
 	_ = binary.Write(&buf, binary.LittleEndian, dataSize)
@@ -319,7 +304,6 @@ func EncodeWAV(p PCM) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// DecodeWAV parses a RIFF/WAVE file containing 16-bit signed little-endian PCM.
 func DecodeWAV(raw []byte) (PCM, error) {
 	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return PCM{}, errors.New("not a RIFF WAVE file")
@@ -344,7 +328,7 @@ func DecodeWAV(raw []byte) (PCM, error) {
 		chunk := raw[offset : offset+chunkSize]
 		offset += chunkSize
 		if chunkSize%2 == 1 && offset < len(raw) {
-			offset++ // pad byte
+			offset++
 		}
 
 		switch chunkID {

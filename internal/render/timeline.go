@@ -12,7 +12,6 @@ import (
 
 const RenderFPS = 60
 
-// BeatInput bundles all synthesized and captured assets for a single scene beat.
 type BeatInput struct {
 	Index              int
 	Beat               scene.Beat
@@ -24,7 +23,6 @@ type BeatInput struct {
 	CalloutOverlayPath string
 }
 
-// BeatTiming describes a beat's exact placement on the rendered timeline.
 type BeatTiming struct {
 	Index           int           `json:"index"`
 	Frames          int64         `json:"frames"`
@@ -40,14 +38,12 @@ type BeatTiming struct {
 	IsSlide         bool          `json:"is_slide"`
 }
 
-// ChapterSpan defines one MP4 chapter interval.
 type ChapterSpan struct {
 	Title string        `json:"title"`
 	Start time.Duration `json:"start_ns"`
 	End   time.Duration `json:"end_ns"`
 }
 
-// Timeline is the master beat and chapter schedule for rendering, subtitles, and review.
 type Timeline struct {
 	Beats         []BeatTiming  `json:"beats"`
 	Chapters      []ChapterSpan `json:"chapters"`
@@ -59,7 +55,6 @@ func frameDuration(frames int64) time.Duration {
 	return time.Duration(math.Round(float64(frames) * float64(time.Second) / float64(RenderFPS)))
 }
 
-// BuildTimeline computes exact 60fps frame-quantized beat boundaries, narration alignment, and chapter spans.
 func BuildTimeline(inputs []BeatInput) (Timeline, error) {
 	if len(inputs) == 0 {
 		return Timeline{}, fmt.Errorf("cannot build timeline for 0 beats")
@@ -97,7 +92,6 @@ func BuildTimeline(inputs []BeatInput) (Timeline, error) {
 			return Timeline{}, fmt.Errorf("beat[%d] resolved to non-positive duration %v", i, rawDur)
 		}
 
-		// Quantize up to an exact 60fps frame count so video, audio, and chapters never accumulate drift.
 		frames := max(int64(math.Ceil(rawDur.Seconds()*float64(RenderFPS))), 1)
 		start := frameDuration(frameCursor)
 		end := frameDuration(frameCursor + frames)

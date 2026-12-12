@@ -21,14 +21,11 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// ActionHooks lets capture pause/resume frame collection around skip blocks.
 type ActionHooks struct {
 	OnSkipStart func()
 	OnSkipEnd   func()
 }
 
-// RunAction executes a single scene.Action in the active session. An unexpected native
-// dialog that opened during the action fails it.
 func (s *Session) RunAction(ctx context.Context, a scene.Action, hooks ActionHooks) error {
 	s.prevActionStart, s.actionStart = s.actionStart, time.Now()
 	return s.checkDialog(s.runAction(ctx, a, hooks))
@@ -201,7 +198,6 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 	return nil
 }
 
-// PressKey dispatches a key or chord via CDP. With hud set, it also shows the chord on the key HUD.
 func (s *Session) PressKey(ctx context.Context, spec string, hud bool) error {
 	kd, err := scene.ParseKeyChord(spec)
 	if err != nil {
@@ -211,7 +207,6 @@ func (s *Session) PressKey(ctx context.Context, spec string, hud bool) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
 
-	// Show keystroke HUD on screen before dispatching so it's captured in video.
 	if err := s.showKeyHUD(callCtx, kd.HUD, hud); err != nil {
 		return err
 	}
@@ -249,9 +244,6 @@ func (s *Session) PressKey(ctx context.Context, spec string, hud bool) error {
 	return sleepCtx(ctx, 220*time.Millisecond)
 }
 
-// macEditingCommands maps Cmd chords to the editing commands they run on macOS.
-// Chrome on macOS runs these shortcuts through the OS key bindings, which a synthetic
-// CDP key event never reaches, so the event must name the command itself.
 var macEditingCommands = map[macChord]string{
 	{"KeyA", false}: "selectAll",
 	{"KeyC", false}: "copy",
@@ -276,7 +268,6 @@ func editingCommands(kd scene.KeyChord) []string {
 	return nil
 }
 
-// macEditingCommand returns the editing command of a Cmd or Cmd+Shift chord, or "".
 func macEditingCommand(kd scene.KeyChord) string {
 	const meta, shift = 4, 8
 	if kd.Modifiers&^shift != meta {
@@ -374,12 +365,6 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 	return nil
 }
 
-// smoothScrollJS scrolls the window (this is not an element) by dx, dy, or the element
-// this by dx, dy, or into the center of the view when both are 0. It finds the final
-// positions of the element, its ancestors and the window with an instant scroll, then
-// animates them there itself and resolves when the animation ends, so the next action
-// sees the final layout on a machine of any speed. The native smooth scroll gives no
-// reliable end: on a slow machine it can start, pause or end after any fixed wait.
 const smoothScrollJS = `function(dx, dy) {
 	const el = this instanceof Element ? this : null;
 	const scrollers = new Set([document.scrollingElement]);
@@ -582,9 +567,6 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// checkWait checks the condition of w once. A response condition counts the responses that
-// arrived after since. A js condition gets at most until deadline, because its promise can
-// stay pending.
 func (s *Session) checkWait(ctx context.Context, w scene.WaitAction, since, deadline time.Time) error {
 	switch {
 	case w.JS != "":
@@ -602,14 +584,11 @@ func (s *Session) checkWait(ctx context.Context, w scene.WaitAction, since, dead
 	}
 }
 
-// checkJS evaluates expr in the top document within limit and returns an error unless its
-// value, awaited when it is a promise, is truthy.
 func (s *Session) checkJS(ctx context.Context, expr string, limit time.Duration) error {
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
 	await := true
 	res, err := callWithin(callCtx, limit, cdpruntime.Evaluate, cdpruntime.EvaluateParams{
-		// The line break ends a trailing // comment of expr.
 		Expression:    "(async () => !!(await (" + expr + "\n)))()",
 		AwaitPromise:  &await,
 		ReturnByValue: &await,

@@ -22,8 +22,6 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// phonePage has a layout for narrow screens, a button that counts clicks and double clicks, and
-// a carousel that moves only on touch events.
 const phonePage = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   body { margin: 0; font: 16px sans-serif; }
@@ -53,7 +51,6 @@ const phonePage = `<!doctype html><meta name="viewport" content="width=device-wi
   info.textContent = innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio + ' ' + navigator.userAgent;
 </script>`
 
-// widePage has no <meta name="viewport">, so a phone lays it out 980 pixels wide.
 const widePage = `<!doctype html><body style="margin:0"><button id="far" style="position:absolute; left:800px; top:100px; width:150px; height:60px"
   onclick="this.textContent='tapped'">Far</button>`
 
@@ -95,7 +92,6 @@ func TestPhoneScene(t *testing.T) {
 			expectText("#pos", "-150"),
 			{Click: &scene.PointerAction{Locator: scene.Locator{Frame: &scene.Locator{CSS: "iframe"}, CSS: "#fb"}}},
 			{Expect: &scene.ExpectAction{Locator: scene.Locator{Frame: &scene.Locator{CSS: "iframe"}, CSS: "#fb"}, Value: &tapped}},
-			// A tab that closes on a tap.
 			{Click: &scene.PointerAction{Locator: scene.Locator{Text: "Sign in"}}},
 			{Tab: &scene.TabAction{URL: "/closer"}},
 			{Click: &scene.PointerAction{Locator: scene.Locator{Text: "Done"}}},
@@ -122,7 +118,6 @@ func TestPhoneScene(t *testing.T) {
 		}
 	}
 
-	// A page without <meta name="viewport"> is 980 CSS pixels wide, zoomed out to the screen.
 	if err := sess.Navigate(ctx, srv.URL+"/wide"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +155,6 @@ func TestPhoneScene(t *testing.T) {
 	assertImageSize(t, callout, 1179, 1977)
 }
 
-// assertFrameCovers checks that the frame at path is h high and at least w wide: Chrome makes a
-// window at least 500 CSS pixels wide, and the render crops the frame to the video.
 func assertFrameCovers(t *testing.T, path string, w, h int) {
 	t.Helper()
 	f, err := os.Open(path)
@@ -195,8 +188,6 @@ func assertImageSize(t *testing.T, path string, w, h int) {
 	}
 }
 
-// TestNarrowViewport records a viewport narrower than the narrowest Chrome window (500): the
-// frames are wider than the video, and the page fills their top-left corner.
 func TestNarrowViewport(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(phonePage))
@@ -224,8 +215,6 @@ func TestNarrowViewport(t *testing.T) {
 	}
 }
 
-// TestCardCoversVideo checks that a card of each device has at least the pixels of the video,
-// which the render crops from the card.
 func TestCardCoversVideo(t *testing.T) {
 	data, err := os.ReadFile("../scene/devices.json")
 	if err != nil {
@@ -250,9 +239,6 @@ func TestCardCoversVideo(t *testing.T) {
 	}
 }
 
-// TestScaledFrame feeds the recorder frames of a 500x640 window with a 320x640 viewport. Chrome on
-// the macOS runner sometimes scales a frame down to 320x410: the recorder drops it. A frame of the
-// size in its metadata stays, even when it is smaller than the video, so that checkFrame fails it.
 func TestScaledFrame(t *testing.T) {
 	frame := func(w, h int, devW, devH float64) page.EventScreencastFrame {
 		var b bytes.Buffer
@@ -269,7 +255,7 @@ func TestScaledFrame(t *testing.T) {
 			evDone:    make(chan struct{}),
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel() // The acks fail at once; the test does not check writeErr, which gets their errors.
+		cancel()
 		r.eventLoop(ctx, func(yield func(page.EventScreencastFrame, error) bool) {
 			for _, f := range frames {
 				if !yield(f, nil) {

@@ -34,13 +34,10 @@ func supportedPlatform(goos, goarch string) bool {
 	}
 }
 
-// ChromePath returns the resolved Chrome or Chromium binary path.
 func ChromePath() (string, error) {
 	return chromePath()
 }
 
-// ProfileStatus reports whether profileDir is "ready", "locked", or "not created yet"
-// without creating or modifying files.
 func ProfileStatus(profileDir string) string {
 	info, err := os.Stat(profileDir)
 	if err != nil || !info.IsDir() {
@@ -77,7 +74,6 @@ func chromePath() (string, error) {
 	return defaultChromePath()
 }
 
-// CheckChrome verifies the platform and installed Chrome or Chromium >= 144.
 func CheckChrome(ctx context.Context) (string, error) {
 	if !supportedPlatform(runtime.GOOS, runtime.GOARCH) {
 		return "", fmt.Errorf("reel supports darwin/arm64, linux/amd64, and linux/arm64 (running %s/%s)", runtime.GOOS, runtime.GOARCH)
@@ -109,7 +105,6 @@ func parseChromeMajor(versionOutput string) (int, error) {
 	return strconv.Atoi(m[1])
 }
 
-// DefaultProfileDir returns ~/.reel/chrome.
 func DefaultProfileDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -118,7 +113,6 @@ func DefaultProfileDir() (string, error) {
 	return filepath.Join(home, ".reel", "chrome"), nil
 }
 
-// ReadAttachURL reads Chrome's DevToolsActivePort file for --attach mode.
 func ReadAttachURL() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -141,13 +135,11 @@ func readAttachURLFrom(portFile string) (string, error) {
 	return fmt.Sprintf("ws://127.0.0.1:%s%s", port, wsPath), nil
 }
 
-// AcquireProfileLock ensures no other Chrome or reel process currently uses profileDir.
 func AcquireProfileLock(profileDir string) (func(), error) {
 	if err := os.MkdirAll(profileDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create profile directory %s: %w", profileDir, err)
 	}
 
-	// Check Chrome's SingletonLock symlink (points to "<hostname>-<pid>" on macOS/Linux).
 	singletonPath := filepath.Join(profileDir, "SingletonLock")
 	if target, err := os.Readlink(singletonPath); err == nil {
 		if pid, ok := parseSingletonPID(target); ok && processAlive(pid) {
@@ -155,7 +147,6 @@ func AcquireProfileLock(profileDir string) (func(), error) {
 		}
 	}
 
-	// Also take an exclusive non-blocking flock so concurrent reel invocations fail fast.
 	lockPath := filepath.Join(profileDir, ".reel.lock")
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -190,10 +181,6 @@ func processAlive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// disablePasswordManager turns off the Chrome password manager in the profile at
-// profileDir before Chrome starts. Its browser-level dialogs, such as "Change your
-// password" after a login with a leaked test password, do not show in screenshots,
-// but they take the next click.
 func disablePasswordManager(profileDir string) error {
 	path := filepath.Join(profileDir, "Default", "Preferences")
 	prefs := map[string]any{}

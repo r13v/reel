@@ -63,7 +63,6 @@ func TestConfigSetUnsetPathNonInteractive(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	t.Setenv("REEL_CONFIG_PATH", cfgPath)
 
-	// path subcommand
 	var out bytes.Buffer
 	if err := run([]string{"config", "path"}, &out); err != nil {
 		t.Fatalf("config path failed: %v", err)
@@ -72,7 +71,6 @@ func TestConfigSetUnsetPathNonInteractive(t *testing.T) {
 		t.Fatalf("expected %q, got %q", cfgPath, out.String())
 	}
 
-	// Pre-seed a secret API key, then update --model non-interactively and verify key is preserved.
 	const secretKey = "super-secret-gemini-key-xyz"
 	if err := config.Save(cfgPath, &config.Config{
 		Providers: map[string]config.ProviderConfig{
@@ -90,7 +88,6 @@ func TestConfigSetUnsetPathNonInteractive(t *testing.T) {
 		t.Fatalf("secret leaked in stdout: %s", out.String())
 	}
 
-	// Also set openai base-url + model non-interactively.
 	out.Reset()
 	if err := run([]string{"config", "set", "openai", "--model", "kokoro", "--base-url", "http://127.0.0.1:8880/v1"}, &out); err != nil {
 		t.Fatalf("config set openai failed: %v", err)
@@ -107,7 +104,6 @@ func TestConfigSetUnsetPathNonInteractive(t *testing.T) {
 		t.Fatalf("unexpected openai config: %+v", cfg.Providers["openai"])
 	}
 
-	// unset gemini
 	out.Reset()
 	if err := run([]string{"config", "unset", "gemini"}, &out); err != nil {
 		t.Fatalf("config unset failed: %v", err)
@@ -169,12 +165,10 @@ func TestStatusOutputNoSecretLeak(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Make config world-readable to verify permission warning.
 	if err := os.Chmod(cfgPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	// Isolate working directory so repo .env (if any) doesn't affect assertions.
 	emptyDir := t.TempDir()
 	origWD, err := os.Getwd()
 	if err != nil {
@@ -223,12 +217,10 @@ func TestStatusOutputNoSecretLeak(t *testing.T) {
 		}
 	}
 
-	// Extra arg fails fast.
 	if err := runStatus(context.Background(), []string{"extra"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("expected usage error on extra arg")
 	}
 
-	// Missing Chrome binary fails non-zero.
 	t.Setenv("REEL_CHROME_PATH", filepath.Join(t.TempDir(), "missing-chrome"))
 	var failOut bytes.Buffer
 	if err := runStatus(context.Background(), nil, &failOut); err == nil {
@@ -238,7 +230,6 @@ func TestStatusOutputNoSecretLeak(t *testing.T) {
 		t.Fatalf("expected chrome error line, got:\n%s", failOut.String())
 	}
 
-	// Corrupt config.yaml is reported clearly on config and tts lines.
 	t.Setenv("REEL_CHROME_PATH", "")
 	if err := os.WriteFile(cfgPath, []byte("bogus_field: true\n"), 0o600); err != nil {
 		t.Fatal(err)
