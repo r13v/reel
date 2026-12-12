@@ -75,11 +75,8 @@ func LoadEnv(dirs ...string) (Env, error) {
 }
 
 func populateConfigEnv(cfg *config.Config, dst map[string]string) {
-	if cfg == nil {
-		return
-	}
 	setIfNonEmpty := func(k, v string) {
-		if k != "" && v != "" {
+		if v != "" {
 			dst[k] = v
 		}
 	}
