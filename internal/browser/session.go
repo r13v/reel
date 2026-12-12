@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,7 +114,11 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 			chromedp.WindowSize(vp.FrameSize()),
 			chromedp.Flag("hide-scrollbars", true),
 		)
-		if !opts.Headless {
+		if opts.Headless {
+			// Chrome on Linux captures a screencast at the device pixel ratio of the window and
+			// ignores the scale of the emulated device, so the window gets the scale of the device.
+			execOpts = append(execOpts, chromedp.Flag("force-device-scale-factor", strconv.FormatFloat(vp.DeviceScaleFactor, 'g', -1, 64)))
+		} else {
 			execOpts = append(execOpts, chromedp.VisibleWindow)
 		}
 		allocCtx, allocCancel = chromedp.NewExecAllocator(baseCtx, execOpts...)

@@ -115,7 +115,7 @@ func TestPhoneScene(t *testing.T) {
 			t.Fatalf("beat %d: %d frames", i, len(c.Frames))
 		}
 		for _, f := range []Frame{c.Frames[0], c.Frames[len(c.Frames)-1]} {
-			assertImageSize(t, f.Path, 1179, 1977)
+			assertFrameCovers(t, f.Path, 1179, 1977)
 		}
 	}
 
@@ -155,6 +155,21 @@ func TestPhoneScene(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertImageSize(t, callout, 1179, 1977)
+}
+
+// assertFrameCovers checks that the frame at path is h high and at least w wide: Chrome makes a
+// window at least 500 CSS pixels wide, and the render crops the frame to the video.
+func assertFrameCovers(t *testing.T, path string, w, h int) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, err := jpeg.DecodeConfig(f)
+	if err != nil || cfg.Width < w || cfg.Height != h {
+		t.Fatalf("frame %s is %dx%d (%v), want at least %d wide and %d high", path, cfg.Width, cfg.Height, err, w, h)
+	}
 }
 
 func assertImageSize(t *testing.T, path string, w, h int) {
@@ -200,15 +215,7 @@ func TestNarrowViewport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordScene: %v", err)
 	}
-	f, err := os.Open(caps[0].Frames[len(caps[0].Frames)-1].Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	cfg, err := jpeg.DecodeConfig(f)
-	if err != nil || cfg.Width < 320 || cfg.Height != 640 {
-		t.Fatalf("frame %dx%d (%v), want at least 320 wide and 640 high", cfg.Width, cfg.Height, err)
-	}
+	assertFrameCovers(t, caps[0].Frames[len(caps[0].Frames)-1].Path, 320, 640)
 	if w, err := chromedp.Run(sess.ctx, chromedp.Evaluate[float64](`innerWidth`)); err != nil || w != 320 {
 		t.Fatalf("innerWidth = %v (%v), want 320", w, err)
 	}

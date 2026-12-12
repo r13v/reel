@@ -28,8 +28,8 @@ type screen struct {
 	scale float64
 }
 
-// newScreen fits vp to a window whose device pixel ratio is windowDPR: 1 in headless Chrome,
-// and 2 in a visible window on a Retina screen.
+// newScreen fits vp to a window whose device pixel ratio is windowDPR: the deviceScaleFactor of
+// vp in headless Chrome, and the ratio of the screen in a visible window, such as 2 on Retina.
 func newScreen(vp scene.Viewport, windowDPR float64) screen {
 	fw, fh := vp.FrameSize()
 	w := int(math.Ceil(float64(fw) / windowDPR))
@@ -135,16 +135,17 @@ func (sc screen) emulatesDevice() bool {
 	return sc.vp != scene.DesktopViewport || sc.scale != 1
 }
 
-// checkFrame returns an error when the JPEG frame is smaller than the video, such as when the
-// screen is too small for the window of a visible Chrome.
+// checkFrame returns an error when the JPEG frame is smaller than the video. This happens only
+// with --attach: the visible window does not fit the screen, or Chrome on Linux ignores the
+// scale of the emulated device.
 func (sc screen) checkFrame(data []byte) error {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("read captured frame: %w", err)
 	}
 	if w, h := sc.vp.VideoSize(); cfg.Width < w || cfg.Height < h {
-		return fmt.Errorf("captured frame is %dx%d, smaller than the %dx%d video: the Chrome window does not fit the %dx%d viewport at deviceScaleFactor %g; "+
-			"a visible window must fit the screen, so record without --attach or with a smaller deviceScaleFactor",
+		return fmt.Errorf("captured frame is %dx%d, smaller than the %dx%d video of the %dx%d viewport at deviceScaleFactor %g: "+
+			"the Chrome window does not fit the screen, or Chrome on Linux does not scale the capture; record without --attach",
 			cfg.Width, cfg.Height, w, h, sc.vp.Width, sc.vp.Height, sc.vp.DeviceScaleFactor)
 	}
 	return nil

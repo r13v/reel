@@ -96,7 +96,7 @@ The device fields have the names and the meaning of the Playwright context optio
 - Cards and diff slides keep their 1920×1080 layout scaled to the short side of the video, so a portrait video gets a narrow card. Callouts and zoom use the CSS pixels of the page.
 - With `hasTouch: true`, `click` is a tap, `dblclick` is a double tap, and `drag` is a swipe of one finger (`touchstart`, `touchmove`, `touchend`). Chrome also sends the mouse events and the `click` of a tap. The video shows a dot where the finger is down, and no cursor. `hover`, `move`, `wheel`, and the `button` and `modifiers` of a click fail validation, because a touch screen has no mouse. Use `scroll` to scroll.
 - A tab that the page opens loads again when `reel` switches to it, so that it gets the device. This also occurs without a device in a visible Chrome window on a HiDPI screen (`preview`, `--attach`). A tab opened by a form POST sends the POST again.
-- A visible Chrome window must fit the screen: with `--attach`, a large device, or the 1920×1080 desktop on a screen smaller than that, fails the recording. Record without `--attach`, or use a smaller `deviceScaleFactor`.
+- With `--attach`, the recording fails when the Chrome window does not fit the screen, such as for a large device or the 1920×1080 desktop on a smaller screen. On Linux, it also fails when `deviceScaleFactor` differs from the pixel ratio of the screen. Record without `--attach`.
 
 ### Locators
 
