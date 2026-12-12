@@ -40,6 +40,7 @@ func Load(path string) (*Scene, error) {
 			s.URL = (&url.URL{Scheme: "file", Path: resolved}).String()
 		}
 	}
+	resolveAuthPath(s.Auth, s.Dir)
 	resolveActionPaths(s.Setup, s.Dir)
 	for i := range s.Beats {
 		resolveActionPaths(s.Beats[i].Do, s.Dir)
@@ -47,14 +48,23 @@ func Load(path string) (*Scene, error) {
 
 	s.Theme = s.Theme.Trimmed()
 	if len(s.Include) > 0 {
-		incTheme, incHide, incSetup, incBeats, err := loadIncludes(s.Include, s.Dir, []string{absPath})
+		inc, err := loadIncludes(s.Include, s.Dir, []string{absPath})
 		if err != nil {
 			return nil, err
 		}
-		s.Theme = incTheme.Merge(s.Theme)
-		s.Hide = append(incHide, s.Hide...)
-		s.Setup = append(incSetup, s.Setup...)
-		s.Beats = append(incBeats, s.Beats...)
+		if err := mergeOnce(&s.Clock, inc.Clock, "clock"); err != nil {
+			return nil, err
+		}
+		if err := mergeOnce(&s.Auth, inc.Auth, "auth"); err != nil {
+			return nil, err
+		}
+		if err := mergeEmulation(&s.Emulation, inc.Emulation); err != nil {
+			return nil, err
+		}
+		s.Theme = inc.Theme.Merge(s.Theme)
+		s.Hide = append(inc.Hide, s.Hide...)
+		s.Setup = append(inc.Setup, s.Setup...)
+		s.Beats = append(inc.Beats, s.Beats...)
 	}
 
 	if err := s.Validate(); err != nil {
@@ -63,15 +73,11 @@ func Load(path string) (*Scene, error) {
 	return &s, nil
 }
 
-func loadIncludes(paths []string, baseDir string, stack []string) (Theme, []string, []Action, []Beat, error) {
-	var allTheme Theme
-	var allHide []string
-	var allSetup []Action
-	var allBeats []Beat
-
+func loadIncludes(paths []string, baseDir string, stack []string) (includeFile, error) {
+	var all includeFile
 	for _, rel := range paths {
 		if rel == "" {
-			return Theme{}, nil, nil, nil, errors.New("include path must not be empty")
+			return includeFile{}, errors.New("include path must not be empty")
 		}
 		full := rel
 		if !filepath.IsAbs(full) {
@@ -79,45 +85,79 @@ func loadIncludes(paths []string, baseDir string, stack []string) (Theme, []stri
 		}
 		abs, err := filepath.Abs(full)
 		if err != nil {
-			return Theme{}, nil, nil, nil, fmt.Errorf("resolve include %q: %w", rel, err)
+			return includeFile{}, fmt.Errorf("resolve include %q: %w", rel, err)
 		}
 		if slices.Contains(stack, abs) {
-			return Theme{}, nil, nil, nil, fmt.Errorf("include cycle detected: %s", abs)
+			return includeFile{}, fmt.Errorf("include cycle detected: %s", abs)
 		}
 
 		raw, err := os.ReadFile(abs)
 		if err != nil {
-			return Theme{}, nil, nil, nil, fmt.Errorf("read include %q: %w", rel, err)
+			return includeFile{}, fmt.Errorf("read include %q: %w", rel, err)
 		}
 		var inc includeFile
 		if err := decodeStrict(raw, &inc); err != nil {
-			return Theme{}, nil, nil, nil, fmt.Errorf("parse include %s: %w", rel, err)
+			return includeFile{}, fmt.Errorf("parse include %s: %w", rel, err)
 		}
 		inc.Theme = inc.Theme.Trimmed()
 
 		incDir := filepath.Dir(abs)
+		resolveAuthPath(inc.Auth, incDir)
 		resolveActionPaths(inc.Setup, incDir)
 		for i := range inc.Beats {
 			resolveActionPaths(inc.Beats[i].Do, incDir)
 		}
 
 		if len(inc.Include) > 0 {
-			t, h, st, b, err := loadIncludes(inc.Include, incDir, append(stack, abs))
+			nested, err := loadIncludes(inc.Include, incDir, append(stack, abs))
 			if err != nil {
-				return Theme{}, nil, nil, nil, err
+				return includeFile{}, err
 			}
-			allTheme = allTheme.Merge(t)
-			allHide = append(allHide, h...)
-			allSetup = append(allSetup, st...)
-			allBeats = append(allBeats, b...)
+			if err := all.merge(nested); err != nil {
+				return includeFile{}, err
+			}
 		}
-
-		allTheme = allTheme.Merge(inc.Theme)
-		allHide = append(allHide, inc.Hide...)
-		allSetup = append(allSetup, inc.Setup...)
-		allBeats = append(allBeats, inc.Beats...)
+		if err := all.merge(inc); err != nil {
+			return includeFile{}, fmt.Errorf("include %s: %w", rel, err)
+		}
 	}
-	return allTheme, allHide, allSetup, allBeats, nil
+	return all, nil
+}
+
+// merge appends the content of inc after the content of f. Theme fields of inc win. Clock and
+// auth can come from one file only.
+func (f *includeFile) merge(inc includeFile) error {
+	if err := mergeOnce(&f.Clock, inc.Clock, "clock"); err != nil {
+		return err
+	}
+	if err := mergeOnce(&f.Auth, inc.Auth, "auth"); err != nil {
+		return err
+	}
+	if err := mergeEmulation(&f.Emulation, inc.Emulation); err != nil {
+		return err
+	}
+	f.Theme = f.Theme.Merge(inc.Theme)
+	f.Hide = append(f.Hide, inc.Hide...)
+	f.Setup = append(f.Setup, inc.Setup...)
+	f.Beats = append(f.Beats, inc.Beats...)
+	return nil
+}
+
+func mergeOnce[T any](dst **T, src *T, name string) error {
+	if src == nil {
+		return nil
+	}
+	if *dst != nil {
+		return fmt.Errorf("%s is set in more than one file", name)
+	}
+	*dst = src
+	return nil
+}
+
+func resolveAuthPath(a *Auth, dir string) {
+	if a != nil && a.StorageState != "" && !filepath.IsAbs(a.StorageState) {
+		a.StorageState = filepath.Join(dir, a.StorageState)
+	}
 }
 
 func resolveActionPaths(actions []Action, dir string) {

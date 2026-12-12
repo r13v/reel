@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<title>Auth</title>
+<style>body { font: 16px sans-serif; margin: 20px; }</style>
+</head>
+<body>
+<div id="out">-</div>
+<form id="login">
+	<label>Username <input name="user"></label>
+	<label>Password <input name="password" type="password"></label>
+	<button>Log in</button>
+</form>
+<div id="dashboard" hidden><h1>Dashboard</h1><ul id="data"></ul></div>
+
+<script>
+	const out = (v) => { document.getElementById("out").textContent = v; };
+	// Like a SPA: the token lives in localStorage and goes in the Authorization header.
+	async function showDashboard() {
+		document.getElementById("login").hidden = true;
+		document.getElementById("dashboard").hidden = false;
+		const res = await fetch("/api/data", { headers: { Authorization: "Bearer " + localStorage.getItem("token") } });
+		if (!res.ok) return out("data " + res.status);
+		document.getElementById("data").innerHTML = (await res.json()).map((d) => "<li>" + d + "</li>").join("");
+		out("data ok");
+	}
+	document.getElementById("login").addEventListener("submit", async (e) => {
+		e.preventDefault();
+		const res = await fetch("/api/login", { method: "POST", body: new FormData(e.target) });
+		if (!res.ok) return out("login " + res.status);
+		localStorage.setItem("token", await res.text());
+		history.pushState({}, "", "/auth/dashboard");
+		showDashboard();
+	});
+	if (location.pathname === "/auth/dashboard") showDashboard();
+</script>
+</body>
+</html>

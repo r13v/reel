@@ -72,24 +72,45 @@ func (t Theme) Merge(override Theme) Theme {
 
 // Scene is the top-level YAML specification for a reel walkthrough.
 type Scene struct {
-	Dir     string   `yaml:"-"`
-	Title   string   `yaml:"title,omitempty"`
-	URL     string   `yaml:"url,omitempty"`
-	Voice   Voice    `yaml:"voice,omitempty"`
-	Theme   Theme    `yaml:"theme,omitempty"`
-	Include []string `yaml:"include,omitempty"`
-	Hide    []string `yaml:"hide,omitempty"`
-	Setup   []Action `yaml:"setup,omitempty"`
-	Beats   []Beat   `yaml:"beats"`
+	Dir       string   `yaml:"-"`
+	Title     string   `yaml:"title,omitempty"`
+	URL       string   `yaml:"url,omitempty"`
+	Voice     Voice    `yaml:"voice,omitempty"`
+	Theme     Theme    `yaml:"theme,omitempty"`
+	Include   []string `yaml:"include,omitempty"`
+	Hide      []string `yaml:"hide,omitempty"`
+	Clock     *Clock   `yaml:"clock,omitempty"`
+	Auth      *Auth    `yaml:"auth,omitempty"`
+	Emulation `yaml:",inline"`
+	Setup     []Action `yaml:"setup,omitempty"`
+	Beats     []Beat   `yaml:"beats"`
 }
 
 // includeFile is the allowed YAML subset for files referenced by include.
 type includeFile struct {
-	Theme   Theme    `yaml:"theme,omitempty"`
-	Include []string `yaml:"include,omitempty"`
-	Hide    []string `yaml:"hide,omitempty"`
-	Setup   []Action `yaml:"setup,omitempty"`
-	Beats   []Beat   `yaml:"beats,omitempty"`
+	Theme     Theme    `yaml:"theme,omitempty"`
+	Include   []string `yaml:"include,omitempty"`
+	Hide      []string `yaml:"hide,omitempty"`
+	Clock     *Clock   `yaml:"clock,omitempty"`
+	Auth      *Auth    `yaml:"auth,omitempty"`
+	Emulation `yaml:",inline"`
+	Setup     []Action `yaml:"setup,omitempty"`
+	Beats     []Beat   `yaml:"beats,omitempty"`
+}
+
+// Clock sets the time of the page clock (Date, timers, performance.now) at the first navigation.
+// From there the clock runs at normal speed; a clock action moves it forward.
+type Clock struct {
+	Start string `yaml:"start"` // RFC 3339, such as 2026-06-01T10:00:00Z
+}
+
+// Auth sets the browser auth state before the first navigation.
+type Auth struct {
+	// Headers go on every request to the origin of the scene url. A value can use ${VAR}
+	// from the environment or .env.
+	Headers map[string]string `yaml:"headers,omitempty"`
+	// StorageState is a Playwright storage state file: cookies and the localStorage of origins.
+	StorageState string `yaml:"storageState,omitempty"`
 }
 
 // Voice configures the TTS provider for the scene.
@@ -120,48 +141,86 @@ func (b Beat) IsSlide() bool {
 
 // Action represents a single browser action. Exactly one field must be set.
 type Action struct {
-	Goto     string        `yaml:"goto,omitempty"`
-	Back     *bool         `yaml:"back,omitempty"`
-	Reload   *bool         `yaml:"reload,omitempty"`
-	Click    *Locator      `yaml:"click,omitempty"`
-	DblClick *Locator      `yaml:"dblclick,omitempty"`
-	Hover    *Locator      `yaml:"hover,omitempty"`
-	Move     *MoveAction   `yaml:"move,omitempty"`
-	Type     *TypeAction   `yaml:"type,omitempty"`
-	Key      string        `yaml:"key,omitempty"`
-	Select   *SelectAction `yaml:"select,omitempty"`
-	Drag     *DragAction   `yaml:"drag,omitempty"`
-	Scroll   *ScrollAction `yaml:"scroll,omitempty"`
-	Upload   *UploadAction `yaml:"upload,omitempty"`
-	Wait     *WaitAction   `yaml:"wait,omitempty"`
-	Pause    *Duration     `yaml:"pause,omitempty"`
-	Expect   *ExpectAction `yaml:"expect,omitempty"`
-	Skip     []Action      `yaml:"skip,omitempty"`
-	JS       string        `yaml:"js,omitempty"`
+	Goto     string         `yaml:"goto,omitempty"`
+	Back     *bool          `yaml:"back,omitempty"`
+	Reload   *bool          `yaml:"reload,omitempty"`
+	Click    *PointerAction `yaml:"click,omitempty"`
+	DblClick *PointerAction `yaml:"dblclick,omitempty"`
+	Hover    *PointerAction `yaml:"hover,omitempty"`
+	Move     *MoveAction    `yaml:"move,omitempty"`
+	Type     *TypeAction    `yaml:"type,omitempty"`
+	Fill     *FillAction    `yaml:"fill,omitempty"`
+	Check    *Locator       `yaml:"check,omitempty"`
+	Uncheck  *Locator       `yaml:"uncheck,omitempty"`
+	Key      string         `yaml:"key,omitempty"`
+	Select   *SelectAction  `yaml:"select,omitempty"`
+	Drag     *DragAction    `yaml:"drag,omitempty"`
+	Scroll   *ScrollAction  `yaml:"scroll,omitempty"`
+	Wheel    *WheelAction   `yaml:"wheel,omitempty"`
+	Upload   *UploadAction  `yaml:"upload,omitempty"`
+	Dialog   *DialogAction  `yaml:"dialog,omitempty"`
+	Wait     *WaitAction    `yaml:"wait,omitempty"`
+	Clock    *ClockAction   `yaml:"clock,omitempty"`
+	Tab      *TabAction     `yaml:"tab,omitempty"`
+	Pause    *Duration      `yaml:"pause,omitempty"`
+	Expect   *ExpectAction  `yaml:"expect,omitempty"`
+	Skip     []Action       `yaml:"skip,omitempty"`
+	JS       string         `yaml:"js,omitempty"`
 }
 
-// Locator identifies exactly one visible element on the page.
+// Locator identifies exactly one visible element on the page. A text value written as
+// /pattern/flags is a JavaScript regular expression; any other value matches exactly after
+// whitespace normalization.
 type Locator struct {
-	Role   string   `yaml:"role,omitempty"`
-	Name   string   `yaml:"name,omitempty"`
-	TestID string   `yaml:"testid,omitempty"`
-	Label  string   `yaml:"label,omitempty"`
-	Text   string   `yaml:"text,omitempty"`
-	CSS    string   `yaml:"css,omitempty"`
-	Within *Locator `yaml:"within,omitempty"`
-	Nth    *int     `yaml:"nth,omitempty"`
+	Role        string   `yaml:"role,omitempty"`
+	Name        string   `yaml:"name,omitempty"`
+	TestID      string   `yaml:"testid,omitempty"`
+	Label       string   `yaml:"label,omitempty"`
+	Placeholder string   `yaml:"placeholder,omitempty"`
+	Title       string   `yaml:"title,omitempty"`
+	Alt         string   `yaml:"alt,omitempty"`
+	Text        string   `yaml:"text,omitempty"`
+	CSS         string   `yaml:"css,omitempty"`
+	XPath       string   `yaml:"xpath,omitempty"`
+	HasText     string   `yaml:"hasText,omitempty"`
+	Has         *Locator `yaml:"has,omitempty"`
+	Frame       *Locator `yaml:"frame,omitempty"`
+	Within      *Locator `yaml:"within,omitempty"`
+	Nth         *int     `yaml:"nth,omitempty"`
+	First       bool     `yaml:"first,omitempty"`
+	Last        bool     `yaml:"last,omitempty"`
 }
 
 // HasAnchor reports whether any primary locator anchor is set.
 func (l Locator) HasAnchor() bool {
-	return l.Role != "" || l.TestID != "" || l.Label != "" || l.Text != "" || l.CSS != ""
+	return l.Role != "" || l.TestID != "" || l.Label != "" || l.Placeholder != "" || l.Title != "" ||
+		l.Alt != "" || l.Text != "" || l.CSS != "" || l.XPath != ""
 }
 
-// MoveAction moves the cursor either to a located element or to viewport coordinates.
-type MoveAction struct {
-	To *Locator `yaml:"to,omitempty"`
+// PointerAction points the cursor at an element for click, dblclick, or hover. Position
+// picks the point inside the element (the center by default). Button and Modifiers apply to
+// click and dblclick.
+type PointerAction struct {
+	Locator   `yaml:",inline"`
+	Position  *Position `yaml:"position,omitempty"`
+	Button    string    `yaml:"button,omitempty"`
+	Modifiers []string  `yaml:"modifiers,omitempty"`
+}
+
+// Position is a point inside an element, measured from its top-left corner: X and Y in pixels of
+// the element box as drawn, or RX and RY as fractions of its width and height (0 <= r < 1).
+// Set one pair.
+type Position struct {
 	X  *float64 `yaml:"x,omitempty"`
 	Y  *float64 `yaml:"y,omitempty"`
+	RX *float64 `yaml:"rx,omitempty"`
+	RY *float64 `yaml:"ry,omitempty"`
+}
+
+// MoveAction moves the cursor to viewport coordinates.
+type MoveAction struct {
+	X *float64 `yaml:"x,omitempty"`
+	Y *float64 `yaml:"y,omitempty"`
 }
 
 // TypeAction clicks/focuses an element and types text into it.
@@ -172,6 +231,14 @@ type TypeAction struct {
 	Delay *Duration `yaml:"delay,omitempty"`
 }
 
+// FillAction replaces the value of an input, a textarea, or a contenteditable element with
+// Text at once. For a range, date, time, datetime-local, color, month, or week input, Text is
+// the value.
+type FillAction struct {
+	Into Locator `yaml:"into"`
+	Text string  `yaml:"text"`
+}
+
 // SelectAction selects an option in a <select> element by value or visible label.
 type SelectAction struct {
 	In    Locator `yaml:"in"`
@@ -179,10 +246,15 @@ type SelectAction struct {
 	Label string  `yaml:"label,omitempty"`
 }
 
-// DragAction drags from one located element to another.
+// DragAction presses the mouse on From (at Position, or its center), moves to the center of
+// To or by DX and DY pixels, and releases. Chrome starts a native HTML5 drag on its own when
+// From is draggable.
 type DragAction struct {
-	From Locator `yaml:"from"`
-	To   Locator `yaml:"to"`
+	From     Locator   `yaml:"from"`
+	Position *Position `yaml:"position,omitempty"`
+	To       *Locator  `yaml:"to,omitempty"`
+	DX       float64   `yaml:"dx,omitempty"`
+	DY       float64   `yaml:"dy,omitempty"`
 }
 
 // ScrollAction scrolls the page or a specific element.
@@ -192,18 +264,51 @@ type ScrollAction struct {
 	Y      int      `yaml:"y,omitempty"`
 }
 
+// WheelAction turns the mouse wheel by DX and DY pixels over an element (at Position, or its
+// center), or at the cursor when no locator is set.
+type WheelAction struct {
+	Locator  `yaml:",inline"`
+	Position *Position `yaml:"position,omitempty"`
+	DX       float64   `yaml:"dx,omitempty"`
+	DY       float64   `yaml:"dy,omitempty"`
+}
+
 // UploadAction attaches files to an <input type="file"> element.
 type UploadAction struct {
 	Into  Locator  `yaml:"into"`
 	Files []string `yaml:"files"`
 }
 
-// WaitAction waits for an element (inline Locator) or URL match.
+// DialogAction accepts or dismisses the next native JavaScript dialog (alert, confirm,
+// prompt) of the same beat or setup. Text is the answer to a prompt and needs Accept.
+type DialogAction struct {
+	Accept bool    `yaml:"accept,omitempty"`
+	Text   *string `yaml:"text,omitempty"`
+}
+
+// WaitAction waits for an element (inline Locator), a URL match, a truthy JavaScript expression,
+// or a network response. Response matches responses that arrive after the previous action
+// started, so a fast response to that action is not missed.
 type WaitAction struct {
-	Locator `yaml:",inline"`
-	URL     string    `yaml:"url,omitempty"`
-	Hidden  bool      `yaml:"hidden,omitempty"`
-	Timeout *Duration `yaml:"timeout,omitempty"`
+	Locator  `yaml:",inline"`
+	URL      string    `yaml:"url,omitempty"`
+	Hidden   bool      `yaml:"hidden,omitempty"`
+	JS       string    `yaml:"js,omitempty"`
+	Response string    `yaml:"response,omitempty"`
+	Status   int       `yaml:"status,omitempty"`
+	Timeout  *Duration `yaml:"timeout,omitempty"`
+}
+
+// ClockAction moves the page clock forward by Advance and runs the timers that come due, in order.
+type ClockAction struct {
+	Advance *Duration `yaml:"advance"`
+}
+
+// TabAction makes another tab of the scene the active one: the first tab whose URL matches URL,
+// or the tab at Index (1 is the first tab, then tabs in the order they opened).
+type TabAction struct {
+	URL   string `yaml:"url,omitempty"`
+	Index int    `yaml:"index,omitempty"`
 }
 
 // ExpectAction asserts an element state or URL match.

@@ -1,0 +1,8 @@
+devices.json is the device list of Playwright 1.66.0 (playwright-core devices), reduced to the fields reel uses.
+Source: https://github.com/microsoft/playwright, Apache License 2.0 (devices.LICENSE).
+
+Playwright
+Copyright (c) Microsoft Corporation
+
+This software contains code derived from the Puppeteer project (https://github.com/puppeteer/puppeteer),
+available under the Apache 2.0 license (https://github.com/puppeteer/puppeteer/blob/master/LICENSE).

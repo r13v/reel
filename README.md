@@ -1,6 +1,6 @@
 # reel
 
-**Record narrated 1080p60 walkthrough videos of any web app from one YAML file.**
+**Record narrated 60fps walkthrough videos of any web app from one YAML file.**
 
 Your coding agent writes the scene. `reel` drives real Chrome, synthesizes voiceover, adds a smooth cursor, click rings, key HUD, camera zoom, chapters, subtitles, and an automated review report — from a single Go binary with embedded `ffmpeg`.
 
@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/66edd9da-83fa-4f87-962f-b078b4245f1f
 
 - **Reproducible, not one-take:** UI changed or wording off? Edit one YAML line and re-run `reel record` — content-hash caches for TTS and per-beat renders rebuild only what changed. No Loom retakes.
 - **Built for coding agents:** `reel skill` prints the full scene schema, strict semantic locators (`role`+`name`, `testid`, `label`, `text`) fail fast with candidates, and every run outputs `out/review/` (`report.md`, contact sheet `sheet.png`, loudness & `>4s` freeze checks) so your agent verifies the video before handing it to you.
-- **Real Chrome, real polish:** Live 1920×1080@60 capture (`~/.reel/chrome` or `--attach`), smooth cursor, click ripple ring, keystroke HUD, `hide` selectors, render-time camera `zoom`/`highlight`/`dim`, callouts, title/section/end cards, and syntax-highlighted `git diff` slides.
+- **Real Chrome, real polish:** Live 60fps capture at 1920×1080 or as any Playwright device (phone, tablet, touch) (`~/.reel/chrome` or `--attach`), smooth cursor, click ripple ring, keystroke HUD, `hide` selectors, render-time camera `zoom`/`highlight`/`dim`, callouts, title/section/end cards, and syntax-highlighted `git diff` slides.
 - **Zero media toolchain:** Single Go binary with embedded `ffmpeg` — no external `ffmpeg`, `ffprobe`, Node, Python, or Playwright.
 
 ## Start in 30 seconds
@@ -141,8 +141,10 @@ reel status                             # check Chrome, ffmpeg, profile, config,
 reel config set|unset|theme|path ...    # manage ~/.reel/config.yaml (0600)
 reel update                             # update reel (Homebrew Cask or install.sh)
 reel skill                              # print full LLM-agent guide (SKILL.md)
+reel skill references/voices.md         # print a reference that SKILL.md points to
 reel browser [url]                      # open ~/.reel/chrome visibly for login/setup
-reel preview [--attach] <scene.yaml>    # visible browser preview without TTS or recording
+reel preview [--attach] [--out <dir>] <scene.yaml>
+                                        # visible browser preview without TTS or recording
 reel record [--attach] [--out <dir>] <scene.yaml>
                                         # TTS -> capture -> render -> out/review/
 ```
@@ -169,6 +171,8 @@ Requires Go 1.27+ and `nasm` (for `x264`). On Linux, run `./scripts/build-ff.sh`
 ./scripts/build-ff.sh
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel
 ```
+
+In a git worktree, run `mise run ff-from-main` to copy the `ffmpeg` binaries from the main checkout instead of building them again.
 
 </details>
 

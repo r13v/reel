@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -143,10 +144,10 @@ func TestProfileStatusReadOnly(t *testing.T) {
 }
 
 func TestTargetlessCalloutPosition(t *testing.T) {
-	if !strings.Contains(computeCalloutPosition(nil, "left"), "left: 56px") {
+	if !strings.Contains(computeCalloutPosition(nil, "left", 1920, 1080), "left: 56px") {
 		t.Fatalf("expected left targetless callout positioning")
 	}
-	if !strings.Contains(computeCalloutPosition(nil, "right"), "right: 56px") {
+	if !strings.Contains(computeCalloutPosition(nil, "right", 1920, 1080), "right: 56px") {
 		t.Fatalf("expected right targetless callout positioning")
 	}
 }
@@ -290,7 +291,7 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	}
 	wantReplaced := "x"
 	for _, a := range []scene.Action{
-		{Click: &scene.Locator{CSS: "#edit"}},
+		{Click: &scene.PointerAction{Locator: scene.Locator{CSS: "#edit"}}},
 		{Key: selectAll},
 		{Key: "x"},
 		{Expect: &scene.ExpectAction{Locator: scene.Locator{CSS: "#edit"}, Value: &wantReplaced}},
@@ -339,7 +340,7 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 			{
 				Say: "Filter open tasks.",
 				Do: []scene.Action{
-					{Click: &scene.Locator{Role: "button", Name: "Open only"}},
+					{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Open only"}}},
 					{Wait: &scene.WaitAction{Locator: scene.Locator{Text: "3 tasks · Open only"}}},
 				},
 				Camera: &scene.Camera{Zoom: &scene.Zoom{Locator: scene.Locator{CSS: "#count"}}},
@@ -348,7 +349,7 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 				Say:     "Save view.",
 				Chapter: "Save view",
 				Do: []scene.Action{
-					{Click: &scene.Locator{Role: "button", Name: "Save view"}},
+					{Click: &scene.PointerAction{Locator: scene.Locator{Role: "button", Name: "Save view"}}},
 					{Type: &scene.TypeAction{Into: scene.Locator{Label: "View name"}, Text: "Open work"}},
 					{Key: "Tab"},
 					{Key: "Tab"},
@@ -384,8 +385,8 @@ func verifyRecordSavedViews(ctx context.Context, t *testing.T, sess *Session, ba
 		if err != nil {
 			t.Fatalf("decode JPEG %s: %v", c.Frames[0].Path, err)
 		}
-		if cfg.Width != ViewportWidth || cfg.Height != ViewportHeight {
-			t.Fatalf("beat %d frame size = %dx%d, want %dx%d", i, cfg.Width, cfg.Height, ViewportWidth, ViewportHeight)
+		if cfg.Width != 1920 || cfg.Height != 1080 {
+			t.Fatalf("beat %d frame size = %dx%d, want %dx%d", i, cfg.Width, cfg.Height, 1920, 1080)
 		}
 	}
 	if caps[1].ZoomRect == nil || caps[1].ZoomRect.W <= 0 || caps[1].ZoomRect.H <= 0 {
@@ -458,8 +459,8 @@ func assert1080pPNG(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("decode PNG %s: %v", path, err)
 	}
-	if cfg.Width != ViewportWidth || cfg.Height != ViewportHeight {
-		t.Fatalf("PNG %s size = %dx%d, want %dx%d", path, cfg.Width, cfg.Height, ViewportWidth, ViewportHeight)
+	if cfg.Width != 1920 || cfg.Height != 1080 {
+		t.Fatalf("PNG %s size = %dx%d, want %dx%d", path, cfg.Width, cfg.Height, 1920, 1080)
 	}
 }
 
@@ -509,7 +510,7 @@ func TestCloseReturnsWhenChromeNeverStarted(t *testing.T) {
 	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err == nil {
 		t.Fatal("Chrome started from a file that is not executable")
 	}
-	s := &Session{ctx: tabCtx, tabCancel: tabCancel, allocCancel: allocCancel}
+	s := &Session{ctx: tabCtx, tabs: []*tab{{ctx: tabCtx}}, tabCancel: tabCancel, allocCancel: allocCancel}
 
 	done := make(chan error, 1)
 	go func() { done <- s.Close() }()
@@ -540,6 +541,33 @@ func TestMacEditingCommand(t *testing.T) {
 		}
 		if got := macEditingCommand(kd); got != want {
 			t.Errorf("macEditingCommand(%q) = %q, want %q", spec, got, want)
+		}
+	}
+}
+
+// TestCalloutInNarrowViewport checks that a pill of the widest allowed size stays inside a phone
+// viewport for each position, with the target at the left and at the right edge.
+func TestCalloutInNarrowViewport(t *testing.T) {
+	const vw, vh = 393.0, 659.0
+	pill := vw - 112 // max-width of the pill in a narrow viewport
+	leftRe := regexp.MustCompile(`left: (-?\d+)px`)
+	for _, pos := range []string{"top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"} {
+		for _, target := range []*Rect{{X: 4, Y: 300, W: 60, H: 30}, {X: 330, Y: 300, W: 60, H: 30}} {
+			css := computeCalloutPosition(target, pos, vw, vh)
+			m := leftRe.FindStringSubmatch(css)
+			if m == nil {
+				t.Fatalf("%s: no left in %q", pos, css)
+			}
+			left, _ := strconv.ParseFloat(m[1], 64)
+			switch {
+			case strings.Contains(css, "translate(-100%") || strings.Contains(css, "translateX(-100%"):
+				left -= pill
+			case strings.Contains(css, "translate(-50%") || strings.Contains(css, "translateX(-50%"):
+				left -= pill / 2
+			}
+			if left < 0 || left+pill > vw {
+				t.Errorf("%s, target x %.0f: pill spans %.0f..%.0f, outside 0..%.0f (%s)", pos, target.X, left, left+pill, vw, css)
+			}
 		}
 	}
 }

@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>reel — Record web app walkthrough videos from one YAML file</title>
-  <meta name="description" content="Single-binary Go CLI for recording narrated 1080p60 web app walkthrough videos from a declarative YAML scene: PR reviews, product demos, release notes, bug reports, and tutorials. Real Chrome, embedded ffmpeg, cursor, key HUD, camera zoom, chapters, subtitles, and automated review report.">
+  <meta name="description" content="Single-binary Go CLI for recording narrated 60fps web app walkthrough videos from a declarative YAML scene: PR reviews, product demos, release notes, bug reports, and tutorials. Real Chrome, embedded ffmpeg, cursor, key HUD, camera zoom, chapters, subtitles, and automated review report.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="reel — Record web app walkthrough videos from one YAML file">
-  <meta property="og:description" content="Your coding agent writes one YAML scene. reel drives real Chrome at 1080p60, synthesizes voiceover, adds cursor, key HUD, zoom, chapters, subtitles, and an automated review report.">
+  <meta property="og:description" content="Your coding agent writes one YAML scene. reel drives real Chrome at 60fps, synthesizes voiceover, adds cursor, key HUD, zoom, chapters, subtitles, and an automated review report.">
   <meta property="og:url" content="https://r13v.github.io/reel/">
   <meta property="og:image" content="https://r13v.github.io/reel/poster.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="reel — Record web app walkthrough videos from one YAML file">
-  <meta name="twitter:description" content="Single-binary Go CLI for narrated 1080p60 web app walkthroughs with real Chrome and embedded ffmpeg.">
+  <meta name="twitter:description" content="Single-binary Go CLI for narrated 60fps web app walkthroughs with real Chrome and embedded ffmpeg.">
   <meta name="twitter:image" content="https://r13v.github.io/reel/poster.jpg">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
@@ -41,7 +41,7 @@
           <div class="eyebrow">Single Go binary · macOS &amp; Linux · Embedded ffmpeg</div>
           <h1>Record web app walkthrough videos from one YAML file.</h1>
           <p class="subhead">
-            Your coding agent writes the scene. <strong>reel</strong> drives real Chrome at 1080p60,
+            Your coding agent writes the scene. <strong>reel</strong> drives real Chrome at 60fps,
             synthesizes voiceover, adds a smooth cursor, click ring, key HUD, camera zoom,
             chapters, subtitles, and an automated review report.
           </p>
@@ -150,7 +150,7 @@ What to show:</pre>
           <div class="step-card">
             <span class="step-num">03</span>
             <h3>reel records, renders &amp; reviews</h3>
-            <p>Synthesizes voiceover (cached), drives real Chrome at 1080p60, normalizes loudness to -16 LUFS, and outputs <code>out/review/</code>.</p>
+            <p>Synthesizes voiceover (cached), drives real Chrome at 60fps, normalizes loudness to -16 LUFS, and outputs <code>out/review/</code>.</p>
           </div>
         </div>
 
@@ -335,7 +335,8 @@ review:     out/review/report.md (sheet: out/review/sheet.png)</code></pre>
 <span class="tok-ok">reel update</span>                             <span class="tok-c"># Update reel via Homebrew Cask or install.sh</span>
 <span class="tok-ok">reel skill</span>                              <span class="tok-c"># Print full LLM-agent guide (SKILL.md)</span>
 <span class="tok-ok">reel browser</span> [url]                      <span class="tok-c"># Open ~/.reel/chrome visibly for manual login/setup</span>
-<span class="tok-ok">reel preview</span> [--attach] &lt;scene.yaml&gt;    <span class="tok-c"># Run scene visibly in Chrome (no TTS, no recording)</span>
+<span class="tok-ok">reel preview</span> [--attach] [--out &lt;dir&gt;] &lt;scene.yaml&gt;
+                                        <span class="tok-c"># Run scene visibly in Chrome (no TTS, no recording)</span>
 <span class="tok-ok">reel record</span> [--attach] [--out &lt;dir&gt;] &lt;scene.yaml&gt;
                                         <span class="tok-c"># TTS -&gt; capture -&gt; render MP4 + subtitles + out/review/</span></code></pre>
         </div>

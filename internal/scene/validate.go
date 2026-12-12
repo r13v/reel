@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -77,6 +78,15 @@ func (s *Scene) Validate() error {
 		return fmt.Errorf("voice: %w", err)
 	}
 	if err := s.Theme.Validate(); err != nil {
+		return err
+	}
+	if err := s.validateClock(); err != nil {
+		return err
+	}
+	if err := s.validateAuth(); err != nil {
+		return err
+	}
+	if err := s.validateTouch(); err != nil {
 		return err
 	}
 
@@ -258,12 +268,19 @@ func actionOperations(a Action) []string {
 		{"hover", a.Hover != nil},
 		{"move", a.Move != nil},
 		{"type", a.Type != nil},
+		{"fill", a.Fill != nil},
+		{"check", a.Check != nil},
+		{"uncheck", a.Uncheck != nil},
 		{"key", a.Key != ""},
 		{"select", a.Select != nil},
 		{"drag", a.Drag != nil},
 		{"scroll", a.Scroll != nil},
+		{"wheel", a.Wheel != nil},
 		{"upload", a.Upload != nil},
+		{"dialog", a.Dialog != nil},
 		{"wait", a.Wait != nil},
+		{"clock", a.Clock != nil},
+		{"tab", a.Tab != nil},
 		{"pause", a.Pause != nil},
 		{"expect", a.Expect != nil},
 		{"skip", a.Skip != nil},
@@ -290,12 +307,24 @@ func validateAction(a Action, allowSkip bool) error {
 	switch set[0] {
 	case "goto", "back", "reload", "key", "pause", "js", "skip":
 		return validateControlAction(set[0], a, allowSkip)
-	case "click", "dblclick", "hover", "move", "type", "select", "drag", "scroll", "upload":
+	case "click", "dblclick", "hover", "move", "type", "fill", "check", "uncheck", "select", "drag", "scroll", "wheel", "upload":
 		return validateInputAction(set[0], a)
 	case "wait":
 		return validateWaitAction(*a.Wait)
+	case "clock":
+		if a.Clock.Advance == nil || a.Clock.Advance.Duration <= 0 {
+			return errors.New("clock.advance must be positive")
+		}
+		return nil
+	case "tab":
+		return validateTabAction(*a.Tab)
 	case "expect":
 		return validateExpectAction(*a.Expect)
+	case "dialog":
+		if a.Dialog.Text != nil && !a.Dialog.Accept {
+			return errors.New("dialog.text needs accept: true")
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported action %q", set[0])
 	}
@@ -346,11 +375,17 @@ func validateControlAction(op string, a Action, allowSkip bool) error {
 func validateInputAction(op string, a Action) error {
 	switch op {
 	case "click":
-		return prefixErr("click", validateLocator(*a.Click))
+		return prefixErr("click", validatePointerAction(*a.Click, true))
 	case "dblclick":
-		return prefixErr("dblclick", validateLocator(*a.DblClick))
+		return prefixErr("dblclick", validatePointerAction(*a.DblClick, true))
 	case "hover":
-		return prefixErr("hover", validateLocator(*a.Hover))
+		return prefixErr("hover", validatePointerAction(*a.Hover, false))
+	case "fill":
+		return prefixErr("fill.into", validateLocator(a.Fill.Into))
+	case "check":
+		return prefixErr("check", validateLocator(*a.Check))
+	case "uncheck":
+		return prefixErr("uncheck", validateLocator(*a.Uncheck))
 	case "move":
 		return validateMoveAction(*a.Move)
 	case "type":
@@ -363,10 +398,7 @@ func validateInputAction(op string, a Action) error {
 			return errors.New("select: specify exactly one of value or label")
 		}
 	case "drag":
-		if err := validateLocator(a.Drag.From); err != nil {
-			return fmt.Errorf("drag.from: %w", err)
-		}
-		return prefixErr("drag.to", validateLocator(a.Drag.To))
+		return validateDragAction(*a.Drag)
 	case "scroll":
 		if a.Scroll.Target != nil {
 			return prefixErr("scroll.target", validateLocator(*a.Scroll.Target))
@@ -374,6 +406,8 @@ func validateInputAction(op string, a Action) error {
 		if a.Scroll.X == 0 && a.Scroll.Y == 0 {
 			return errors.New("scroll: specify target or non-zero x/y")
 		}
+	case "wheel":
+		return validateWheelAction(*a.Wheel)
 	case "upload":
 		return validateUploadAction(*a.Upload)
 	}
@@ -381,15 +415,76 @@ func validateInputAction(op string, a Action) error {
 }
 
 func validateMoveAction(m MoveAction) error {
-	hasCoords := m.X != nil || m.Y != nil
-	if m.To != nil && hasCoords {
-		return errors.New("move: specify either to or x/y, not both")
-	}
-	if m.To != nil {
-		return prefixErr("move.to", validateLocator(*m.To))
-	}
 	if m.X == nil || m.Y == nil {
-		return errors.New("move: must specify to or both x and y")
+		return errors.New("move: specify both x and y (to point at an element, use hover)")
+	}
+	return nil
+}
+
+func validatePointerAction(p PointerAction, click bool) error {
+	if err := validateLocator(p.Locator); err != nil {
+		return err
+	}
+	if err := validatePosition(p.Position); err != nil {
+		return err
+	}
+	if !click && (p.Button != "" || len(p.Modifiers) > 0) {
+		return errors.New("button and modifiers apply to click and dblclick only")
+	}
+	if _, err := ParseButton(p.Button); err != nil {
+		return err
+	}
+	_, _, err := ParseModifiers(p.Modifiers)
+	return err
+}
+
+func validatePosition(p *Position) error {
+	switch {
+	case p == nil:
+		return nil
+	case p.X != nil && p.Y != nil && p.RX == nil && p.RY == nil:
+		if *p.X < 0 || *p.Y < 0 {
+			return errors.New("position: x and y must be >= 0")
+		}
+	case p.RX != nil && p.RY != nil && p.X == nil && p.Y == nil:
+		if *p.RX < 0 || *p.RX >= 1 || *p.RY < 0 || *p.RY >= 1 {
+			return errors.New("position: rx and ry must be >= 0 and < 1")
+		}
+	default:
+		return errors.New("position: set either x and y, or rx and ry")
+	}
+	return nil
+}
+
+func validateDragAction(d DragAction) error {
+	if err := validateLocator(d.From); err != nil {
+		return fmt.Errorf("drag.from: %w", err)
+	}
+	if err := validatePosition(d.Position); err != nil {
+		return fmt.Errorf("drag: %w", err)
+	}
+	byOffset := d.DX != 0 || d.DY != 0
+	if (d.To != nil) == byOffset {
+		return errors.New("drag: specify either to or dx/dy")
+	}
+	if d.To != nil {
+		return prefixErr("drag.to", validateLocator(*d.To))
+	}
+	return nil
+}
+
+func validateWheelAction(w WheelAction) error {
+	if w.DX == 0 && w.DY == 0 {
+		return errors.New("wheel: specify non-zero dx or dy")
+	}
+	if w.HasAnchor() {
+		if err := validateLocator(w.Locator); err != nil {
+			return fmt.Errorf("wheel: %w", err)
+		}
+		return prefixErr("wheel", validatePosition(w.Position))
+	}
+	if hasLocatorModifiers(w.Locator) || w.Position != nil {
+		return errors.New("wheel: locator modifiers and position require a locator anchor")
 	}
 	return nil
 }
@@ -423,15 +518,27 @@ func validateUploadAction(u UploadAction) error {
 }
 
 func validateWaitAction(w WaitAction) error {
+	if w.Timeout != nil && w.Timeout.Duration <= 0 {
+		return errors.New("wait.timeout must be positive")
+	}
+	if w.Status != 0 && w.Response == "" {
+		return errors.New("wait.status needs wait.response")
+	}
+	if w.JS != "" || w.Response != "" {
+		return validateWaitJSOrResponse(w)
+	}
 	if !w.HasAnchor() && w.URL == "" {
-		return errors.New("wait: specify a locator or url")
+		return errors.New("wait: specify a locator, url, js, or response")
 	}
 	if w.HasAnchor() {
 		if err := validateLocator(w.Locator); err != nil {
 			return fmt.Errorf("wait: %w", err)
 		}
+		if w.Hidden && w.picksOne() {
+			return errors.New("wait: hidden counts every match; remove nth, first, and last")
+		}
 	} else if hasLocatorModifiers(w.Locator) || w.Hidden {
-		return errors.New("wait: name, nth, within, and hidden require a locator anchor")
+		return errors.New("wait: locator modifiers and hidden require a locator anchor")
 	}
 	if w.Timeout != nil && w.Timeout.Duration <= 0 {
 		return errors.New("wait.timeout must be positive")
@@ -447,8 +554,11 @@ func validateExpectAction(e ExpectAction) error {
 		if err := validateLocator(e.Locator); err != nil {
 			return fmt.Errorf("expect: %w", err)
 		}
+		if e.Hidden && e.picksOne() {
+			return errors.New("expect: hidden counts every match; remove nth, first, and last")
+		}
 	} else if hasLocatorModifiers(e.Locator) || e.Hidden {
-		return errors.New("expect: name, nth, within, and hidden require a locator anchor")
+		return errors.New("expect: locator modifiers and hidden require a locator anchor")
 	}
 	if e.Hidden && e.Value != nil {
 		return errors.New("expect: hidden and value cannot both be set")
@@ -459,23 +569,44 @@ func validateExpectAction(e ExpectAction) error {
 	return nil
 }
 
+// picksOne reports whether l selects one of several matches by position.
+func (l Locator) picksOne() bool {
+	return l.Nth != nil || l.First || l.Last
+}
+
 func hasLocatorModifiers(l Locator) bool {
-	return l.Name != "" || l.Nth != nil || l.Within != nil
+	return l.Name != "" || l.Nth != nil || l.First || l.Last || l.Within != nil || l.Frame != nil ||
+		l.HasText != "" || l.Has != nil
 }
 
 func validateLocator(l Locator) error {
 	if !l.HasAnchor() {
-		return errors.New("locator must specify at least one of role, testid, label, text, or css")
+		return errors.New("locator must specify at least one of role, testid, label, placeholder, title, alt, text, css, or xpath")
 	}
 	if l.Name != "" && l.Role == "" {
 		return errors.New("locator name requires role")
 	}
+	if l.XPath != "" && l.Role != "" {
+		return errors.New("locator xpath cannot be combined with role")
+	}
 	if l.Nth != nil && *l.Nth < 1 {
 		return fmt.Errorf("locator nth must be >= 1 (got %d)", *l.Nth)
 	}
-	if l.Within != nil {
-		if err := validateLocator(*l.Within); err != nil {
-			return fmt.Errorf("within: %w", err)
+	if (l.Nth != nil && (l.First || l.Last)) || (l.First && l.Last) {
+		return errors.New("locator may set only one of nth, first, and last")
+	}
+	if l.Has != nil && l.Has.picksOne() {
+		return errors.New("has: nth, first, and last do not apply; has keeps elements that contain any match")
+	}
+	for _, sub := range []struct {
+		name string
+		loc  *Locator
+	}{{"within", l.Within}, {"frame", l.Frame}, {"has", l.Has}} {
+		if sub.loc == nil {
+			continue
+		}
+		if err := validateLocator(*sub.loc); err != nil {
+			return fmt.Errorf("%s: %w", sub.name, err)
 		}
 	}
 	return nil
@@ -486,4 +617,84 @@ func prefixErr(prefix string, err error) error {
 		return nil
 	}
 	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+func validateTabAction(t TabAction) error {
+	if (t.URL == "") == (t.Index == 0) {
+		return errors.New("tab: specify either url or index")
+	}
+	if t.Index < 0 {
+		return errors.New("tab.index starts at 1")
+	}
+	return nil
+}
+
+// StartTime returns the start time of the scene clock.
+func (c Clock) StartTime() (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, c.Start)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("clock.start must be an RFC 3339 time such as 2026-06-01T10:00:00Z: %w", err)
+	}
+	return t, nil
+}
+
+func (s *Scene) validateClock() error {
+	if s.Clock == nil {
+		for _, actions := range s.actionLists() {
+			if usesClock(actions) {
+				return errors.New("clock action needs a scene clock: add clock: {start: ...} to the scene")
+			}
+		}
+		return nil
+	}
+	_, err := s.Clock.StartTime()
+	return err
+}
+
+func (s *Scene) validateAuth() error {
+	if s.Auth == nil {
+		return nil
+	}
+	if len(s.Auth.Headers) == 0 && s.Auth.StorageState == "" {
+		return errors.New("auth: specify headers or storageState")
+	}
+	if len(s.Auth.Headers) > 0 {
+		if !strings.HasPrefix(s.URL, "http://") && !strings.HasPrefix(s.URL, "https://") {
+			return errors.New("auth.headers needs an http or https scene url: reel sends the headers to its origin only")
+		}
+		for name := range s.Auth.Headers {
+			if name == "" || strings.ContainsAny(name, " \t:") {
+				return fmt.Errorf("auth.headers: invalid header name %q", name)
+			}
+		}
+	}
+	return nil
+}
+
+// actionLists returns the setup and the do list of each beat.
+func (s *Scene) actionLists() [][]Action {
+	lists := [][]Action{s.Setup}
+	for _, b := range s.Beats {
+		lists = append(lists, b.Do)
+	}
+	return lists
+}
+
+func usesClock(actions []Action) bool {
+	for _, a := range actions {
+		if a.Clock != nil || usesClock(a.Skip) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateWaitJSOrResponse(w WaitAction) error {
+	if (w.JS != "" && w.Response != "") || w.HasAnchor() || hasLocatorModifiers(w.Locator) || w.URL != "" || w.Hidden {
+		return errors.New("wait: js and response each go alone; do not combine them with a locator, url, or each other")
+	}
+	if w.Status != 0 && (w.Status < 100 || w.Status > 599) {
+		return errors.New("wait.status must be an HTTP status from 100 to 599")
+	}
+	return nil
 }

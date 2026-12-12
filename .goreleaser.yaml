@@ -33,6 +33,8 @@ archives:
     formats: &formats [tar.gz]
     files: &files
       - README.md
+      - internal/scene/devices.LICENSE
+      - internal/scene/devices.NOTICE
       - scripts/build-ff.sh
   - id: linux
     ids: [linux]
@@ -57,7 +59,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Casks
     homepage: "https://github.com/r13v/reel"
-    description: "Record narrated 1080p60 web app walkthrough videos from a YAML scene"
+    description: "Record narrated 60fps web app walkthrough videos from a YAML scene"
     # Homebrew 7 deprecates `postflight do` blocks, which is how GoReleaser
     # renders `hooks`, so emit declarative install steps instead.
     custom_block: |

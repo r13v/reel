@@ -347,7 +347,8 @@ func buildContactSheet(ctx context.Context, frames []string, outPath string) err
 
 	cols := min(4, len(frames))
 	rows := (len(frames) + cols - 1) / cols
-	vf := fmt.Sprintf("scale=640:360:flags=lanczos,tile=%dx%d:padding=8:margin=8:color=0x111518", cols, rows)
+	// Each tile is 360 pixels high and keeps the aspect of the video, which can be portrait.
+	vf := fmt.Sprintf("scale=-2:360:flags=lanczos,tile=%dx%d:padding=8:margin=8:color=0x111518", cols, rows)
 
 	_, err := ff.Run(ctx,
 		"-y", "-loglevel", "error",

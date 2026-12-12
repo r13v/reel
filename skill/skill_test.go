@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -77,5 +78,23 @@ func TestSkillYAMLExamplesValidate(t *testing.T) {
 		if err := loadSceneSnippet(t, block); err != nil {
 			t.Fatalf("SKILL.md yaml block %d failed scene.Load: %v", i+1, err)
 		}
+	}
+}
+
+func TestReferencesMatchPointers(t *testing.T) {
+	pointed := map[string]bool{}
+	for _, m := range regexp.MustCompile("`reel skill (references/[a-z-]+\\.md)`").FindAllStringSubmatch(Markdown, -1) {
+		pointed[m[1]] = true
+		if _, err := Reference(m[1]); err != nil {
+			t.Errorf("SKILL.md points to %s: %v", m[1], err)
+		}
+	}
+	for _, name := range ReferenceNames() {
+		if !pointed[name] {
+			t.Errorf("%s has no `reel skill %s` pointer in SKILL.md", name, name)
+		}
+	}
+	if _, err := Reference("../SKILL.md"); err == nil {
+		t.Error("Reference read a file outside references/")
 	}
 }

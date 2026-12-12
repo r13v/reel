@@ -10,6 +10,12 @@
       width: 28px; height: 28px; transform: translate(-100px,-100px);
       will-change: transform; filter: drop-shadow(0 1px 2px rgba(0,0,0,.38));
     }
+    #__cur.touch {
+      width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; filter: none;
+      background: rgba(23,23,23,.28); box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 2px 8px rgba(0,0,0,.3);
+      opacity: 0; transition: opacity .3s ease-out;
+    }
+    #__cur.touch.down { opacity: 1; transition: none; }
     #__ring {
       position: fixed; left: 0; top: 0; z-index: 2147483646; pointer-events: none;
       width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
@@ -38,8 +44,10 @@
     html { scrollbar-width: none; }
   `;
 
+  const touch = !!window.__demoTouch;
   const cur = document.createElement('div');
   cur.id = '__cur';
+  if (touch) cur.className = 'touch';
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 28 28');
@@ -52,7 +60,7 @@
   arrow.setAttribute('stroke-width', '1.6');
   arrow.setAttribute('stroke-linejoin', 'round');
   svg.appendChild(arrow);
-  cur.appendChild(svg);
+  if (!touch) cur.appendChild(svg);
 
   const ring = document.createElement('div');
   ring.id = '__ring';
@@ -61,7 +69,7 @@
   hud.id = '__hud';
 
   const place = (x, y) => {
-    cur.style.transform = 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';
+    cur.style.transform = touch ? 'translate(' + x + 'px,' + y + 'px)' : 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';
     try { sessionStorage.setItem('__cur', x + ',' + y); } catch (e) {}
   };
 
@@ -109,14 +117,30 @@
     if (p.length === 2 && !Number.isNaN(+p[0]) && !Number.isNaN(+p[1])) place(+p[0], +p[1]);
   } catch (e) {}
 
-  window.addEventListener('mousemove', (e) => place(e.clientX, e.clientY), true);
-  window.addEventListener('mousedown', (e) => {
-    ring.style.left = e.clientX + 'px';
-    ring.style.top = e.clientY + 'px';
+  const pulse = (x, y) => {
+    ring.style.left = x + 'px';
+    ring.style.top = y + 'px';
     ring.classList.remove('go');
     void ring.offsetWidth;
     ring.classList.add('go');
-  }, true);
+  };
+  if (touch) {
+    // A finger shows only while it is down: a dot that follows it, and a ring where it lands.
+    const at = (e) => e.touches[0] || e.changedTouches[0];
+    window.addEventListener('touchstart', (e) => {
+      const t = at(e);
+      place(t.clientX, t.clientY);
+      cur.classList.add('down');
+      pulse(t.clientX, t.clientY);
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', (e) => { const t = at(e); place(t.clientX, t.clientY); }, { capture: true, passive: true });
+    const up = () => cur.classList.remove('down');
+    window.addEventListener('touchend', up, true);
+    window.addEventListener('touchcancel', up, true);
+  } else {
+    window.addEventListener('mousemove', (e) => place(e.clientX, e.clientY), true);
+    window.addEventListener('mousedown', (e) => pulse(e.clientX, e.clientY), true);
+  }
 
   new MutationObserver(() => { mount(); applyHide(); }).observe(document, { childList: true, subtree: true });
   document.addEventListener('DOMContentLoaded', () => { mount(); applyHide(); });

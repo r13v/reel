@@ -29,6 +29,10 @@ run = [
 	"osv-scanner scan source -r .",
 ]
 
+[tasks.ff-from-main]
+description = "Copies the ffmpeg binaries from the main checkout into this git worktree"
+run = "./scripts/ff-from-main.sh"
+
 [tasks.build]
 description = "Builds the standalone reel binary"
 run = 'CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o reel ./cmd/reel'

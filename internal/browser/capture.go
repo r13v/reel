@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"os"
@@ -16,7 +17,7 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
-// Frame is a single captured 1920x1080 JPEG frame with its beat-relative timestamp in seconds.
+// Frame is a single captured JPEG frame of the frame size of the scene device, with its beat-relative timestamp in seconds.
 type Frame struct {
 	Path      string
 	Timestamp float64
@@ -60,26 +61,48 @@ func startScreencastRecorder(ctx context.Context, sess *Session, framesDir strin
 		framesDir:  framesDir,
 		results:    results,
 		activeBeat: -1,
-		evDone:     make(chan struct{}),
 	}
+	if err := rec.attach(ctx); err != nil {
+		return nil, err
+	}
+	sess.screencast = rec
+	return rec, nil
+}
 
-	evCtx, cancelEvs := sess.bindContext(ctx)
-	rec.cancelEvs = cancelEvs
+// attach starts the screencast of the active tab.
+func (r *screencastRecorder) attach(ctx context.Context) error {
+	evCtx, cancelEvs := r.sess.bindContext(ctx)
+	r.cancelEvs = cancelEvs
+	r.evDone = make(chan struct{})
 	evs := chromedp.Events(evCtx, page.ScreencastFrame)
-	go rec.eventLoop(evs)
+	go r.eventLoop(evCtx, evs)
 
 	quality := int64(93)
-	if _, err := chromedp.Call(evCtx, page.StartScreencast, page.StartScreencastParams{
-		Format:    page.StartScreencastFormatJpeg,
-		Quality:   &quality,
-		MaxWidth:  ViewportWidth,
-		MaxHeight: ViewportHeight,
+	if _, err := call(evCtx, page.StartScreencast, page.StartScreencastParams{
+		Format:  page.StartScreencastFormatJpeg,
+		Quality: &quality,
 	}); err != nil {
 		cancelEvs()
-		<-rec.evDone
-		return nil, fmt.Errorf("start screencast: %w", err)
+		<-r.evDone
+		return fmt.Errorf("start screencast: %w", err)
 	}
-	return rec, nil
+	return nil
+}
+
+// detach stops the screencast of the active tab and its frame events. A tab that closed, such as
+// a popup that closed itself, has no screencast left to stop.
+func (r *screencastRecorder) detach() error {
+	_, err := call(r.sess.ctx, page.StopScreencast, cdp.Empty{})
+	if errors.Is(err, chromedp.ErrTargetDetached) {
+		err = nil
+	}
+	time.Sleep(150 * time.Millisecond)
+	r.cancelEvs()
+	<-r.evDone
+	if err != nil {
+		return fmt.Errorf("stop screencast: %w", err)
+	}
+	return nil
 }
 
 func (r *screencastRecorder) recordWriteErr(err error) {
@@ -93,14 +116,24 @@ func (r *screencastRecorder) recordWriteErr(err error) {
 	r.mu.Unlock()
 }
 
-func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, error]) {
+func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[page.EventScreencastFrame, error]) {
 	defer close(r.evDone)
 	for f, err := range evs {
 		if err != nil {
 			return
 		}
 		go func(sid int64) {
-			_, _ = chromedp.Call(r.sess.ctx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
+			// Chrome sends no new frames until the last one is acked.
+			_, err := call(tabCtx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: sid})
+			if err == nil {
+				return
+			}
+			r.mu.Lock()
+			stopped := r.stopped
+			r.mu.Unlock()
+			if !stopped {
+				r.recordWriteErr(fmt.Errorf("ack screencast frame: %w", err))
+			}
 		}(f.SessionID)
 
 		metaTS := f.Metadata.Timestamp.Float64()
@@ -127,6 +160,7 @@ func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, 
 		r.writeWG.Add(1)
 		r.mu.Unlock()
 
+		r.recordWriteErr(r.sess.screen.checkFrame(data))
 		if err := os.WriteFile(filePath, data, 0o600); err != nil {
 			r.recordWriteErr(fmt.Errorf("write screencast frame %s: %w", filePath, err))
 		}
@@ -136,12 +170,15 @@ func (r *screencastRecorder) eventLoop(evs iter.Seq2[page.EventScreencastFrame, 
 
 func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error {
 	q := int64(93)
-	shot, err := chromedp.Call(r.sess.ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{
+	shot, err := call(r.sess.ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{
 		Format:  page.CaptureScreenshotFormatJpeg,
 		Quality: &q,
 	})
 	if err != nil {
 		return fmt.Errorf("capture anchor frame for beat %d: %w", bi, err)
+	}
+	if err := r.sess.screen.checkFrame(shot.Data); err != nil {
+		return err
 	}
 	r.mu.Lock()
 	r.frameSeq++
@@ -165,10 +202,8 @@ func (r *screencastRecorder) stop() error {
 	r.activeBeat = -1
 	r.mu.Unlock()
 
-	_, _ = chromedp.Call(r.sess.ctx, page.StopScreencast, cdp.Empty{})
-	time.Sleep(150 * time.Millisecond)
-	r.cancelEvs()
-	<-r.evDone
+	r.sess.screencast = nil
+	r.recordWriteErr(r.detach())
 	r.writeWG.Wait()
 
 	r.mu.Lock()
@@ -244,6 +279,9 @@ func (r *screencastRecorder) recordBeat(ctx context.Context, i int, beat scene.B
 	r.results[i].ActualDuration = time.Since(r.beatStartWall) - r.beatSkipped
 	r.activeBeat = -1
 	r.mu.Unlock()
+	if err := r.sess.watch.endDialogScope(); err != nil {
+		return fmt.Errorf("beat[%d]: %w", i, err)
+	}
 	return nil
 }
 
@@ -257,25 +295,16 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 		return nil, fmt.Errorf("create frames dir %s: %w", framesDir, err)
 	}
 
-	if sc.URL != "" {
-		s.SetBaseURL(sc.URL)
-		if err := s.Navigate(ctx, sc.URL); err != nil {
-			return nil, fmt.Errorf("initial navigation: %w", err)
-		}
-	}
-
-	for i, act := range sc.Setup {
-		if err := s.RunAction(ctx, act, ActionHooks{}); err != nil {
-			return nil, fmt.Errorf("setup[%d]: %w", i, err)
-		}
+	if err := s.runSetup(ctx, sc); err != nil {
+		return nil, err
 	}
 
 	results := make([]BeatCapture, len(sc.Beats))
-	for i, b := range sc.Beats {
+	for i, d := range beatDurations {
 		results[i] = BeatCapture{
 			Index:          i,
-			IsSlide:        b.IsSlide(),
-			TargetDuration: beatDurations[i],
+			IsSlide:        sc.Beats[i].IsSlide(),
+			TargetDuration: d,
 		}
 	}
 
@@ -287,10 +316,10 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 
 	for i, beat := range sc.Beats {
 		if beat.IsSlide() {
-			results[i].ActualDuration = beatDurations[i]
+			results[i].ActualDuration = results[i].TargetDuration
 			continue
 		}
-		if err := rec.recordBeat(ctx, i, beat, beatDurations[i]); err != nil {
+		if err := rec.recordBeat(ctx, i, beat, results[i].TargetDuration); err != nil {
 			return nil, err
 		}
 	}
@@ -303,12 +332,12 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 
 func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *BeatCapture) error {
 	measure := func(loc scene.Locator) (*Rect, error) {
-		el, err := s.Resolve(ctx, loc)
+		el, err := s.waitActionable(ctx, loc, actionChecks{})
 		if err != nil {
 			return nil, err
 		}
 		defer s.Release(el)
-		r, err := s.RefreshRect(el)
+		r, err := s.ScreenRect(el)
 		if err != nil {
 			return nil, err
 		}
@@ -350,9 +379,57 @@ func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *Be
 
 // PreviewScene runs setup and every browser beat visibly without recording or TTS.
 func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func(idx int, beat scene.Beat)) error {
+	if err := s.runSetup(ctx, sc); err != nil {
+		return err
+	}
+	for i, beat := range sc.Beats {
+		if onBeat != nil {
+			onBeat(i, beat)
+		}
+		for j, act := range beat.Do {
+			if err := s.RunAction(ctx, act, ActionHooks{}); err != nil {
+				return fmt.Errorf("beat[%d].do[%d]: %w", i, j, err)
+			}
+		}
+		// Measure the camera and callout targets as record does, so that a bad target fails here.
+		if err := s.captureBeatRects(ctx, beat, &BeatCapture{}); err != nil {
+			return fmt.Errorf("beat[%d]: %w", i, err)
+		}
+		hold := 500 * time.Millisecond
+		if len(beat.Do) == 0 {
+			hold = 1200 * time.Millisecond
+			if beat.Duration != nil {
+				hold = beat.Duration.Duration
+			}
+		}
+		if err := sleepCtx(ctx, hold); err != nil {
+			return err
+		}
+		if err := s.watch.endDialogScope(); err != nil {
+			return fmt.Errorf("beat[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// runSetup opens the scene URL and runs the setup actions off camera. A native dialog
+// on the first page load fails it, because no dialog action can come before that load.
+func (s *Session) runSetup(ctx context.Context, sc *scene.Scene) error {
 	if sc.URL != "" {
 		s.SetBaseURL(sc.URL)
-		if err := s.Navigate(ctx, sc.URL); err != nil {
+		if err := s.applyAuth(ctx); err != nil {
+			return err
+		}
+		if sc.Clock != nil {
+			start, err := sc.Clock.StartTime()
+			if err != nil {
+				return err
+			}
+			if err := s.installClock(start); err != nil {
+				return err
+			}
+		}
+		if err := s.checkDialog(s.Navigate(ctx, sc.URL)); err != nil {
 			return fmt.Errorf("initial navigation: %w", err)
 		}
 	}
@@ -361,38 +438,8 @@ func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func
 			return fmt.Errorf("setup[%d]: %w", i, err)
 		}
 	}
-	for i, beat := range sc.Beats {
-		if onBeat != nil {
-			onBeat(i, beat)
-		}
-		if beat.IsSlide() {
-			wait := 1200 * time.Millisecond
-			if beat.Duration != nil {
-				wait = beat.Duration.Duration
-			}
-			if err := sleepCtx(ctx, wait); err != nil {
-				return err
-			}
-			continue
-		}
-		for j, act := range beat.Do {
-			if err := s.RunAction(ctx, act, ActionHooks{}); err != nil {
-				return fmt.Errorf("beat[%d].do[%d]: %w", i, j, err)
-			}
-		}
-		if len(beat.Do) == 0 {
-			wait := 1200 * time.Millisecond
-			if beat.Duration != nil {
-				wait = beat.Duration.Duration
-			}
-			if err := sleepCtx(ctx, wait); err != nil {
-				return err
-			}
-		} else {
-			if err := sleepCtx(ctx, 500*time.Millisecond); err != nil {
-				return err
-			}
-		}
+	if err := s.watch.endDialogScope(); err != nil {
+		return fmt.Errorf("setup: %w", err)
 	}
 	return nil
 }

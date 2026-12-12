@@ -24,6 +24,8 @@ type Options struct {
 	CacheDir string
 	Title    string
 	Theme    scene.Theme
+	// Viewport is the device of the scene. The zero value is scene.DesktopViewport.
+	Viewport scene.Viewport
 }
 
 // Result summarizes all artifacts produced by Render.
@@ -74,9 +76,10 @@ func Render(ctx context.Context, inputs []BeatInput, opts Options) (*Result, err
 	cachedBeats := 0
 
 	resolvedTheme := scene.DefaultTheme().Merge(opts.Theme.Trimmed())
+	vp := opts.Viewport.OrDesktop()
 	for i, in := range inputs {
 		bt := tl.Beats[i]
-		segPath, cached, err := renderBeatVideo(ctx, in, bt.Frames, resolvedTheme, cacheDir, workDir)
+		segPath, cached, err := renderBeatVideo(ctx, in, bt.Frames, resolvedTheme, vp, cacheDir, workDir)
 		if err != nil {
 			return nil, fmt.Errorf("render video beat[%d]: %w", i, err)
 		}
@@ -178,8 +181,8 @@ func muxFinalVideo(ctx context.Context, vidListPath, rawAudioPath, afFilter stri
 	return nil
 }
 
-func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scene.Theme, cacheDir, workDir string) (string, bool, error) {
-	hash, err := hashBeatVideoInput(in, frames, theme)
+func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scene.Theme, vp scene.Viewport, cacheDir, workDir string) (string, bool, error) {
+	hash, err := hashBeatVideoInput(in, frames, theme, vp)
 	if err != nil {
 		return "", false, err
 	}
@@ -223,7 +226,7 @@ func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scen
 		calloutOverlayIdx = inputIdx
 	}
 
-	filterGraph := buildBeatFilterGraph(in, frames, durSec, camOverlayIdx, calloutOverlayIdx)
+	filterGraph := buildBeatFilterGraph(in, frames, durSec, vp, camOverlayIdx, calloutOverlayIdx)
 
 	tmpOut := filepath.Join(cacheDir, fmt.Sprintf(".%s-%d.tmp.mp4", hash[:12], os.Getpid()))
 	defer os.Remove(tmpOut)
@@ -248,15 +251,18 @@ func renderBeatVideo(ctx context.Context, in BeatInput, frames int64, theme scen
 	return cachedPath, false, nil
 }
 
-func buildBeatFilterGraph(in BeatInput, frames int64, durSec float64, camOverlayIdx, calloutOverlayIdx int) string {
+func buildBeatFilterGraph(in BeatInput, frames int64, durSec float64, vp scene.Viewport, camOverlayIdx, calloutOverlayIdx int) string {
 	var filters []string
+	// A frame can be larger than the video, which has even sides: Chrome can make the window
+	// wider, and a card rounds up. The crop keeps the top-left, where the page is.
+	w, h := vp.VideoSize()
 	curLabel := "v0"
 	if in.Beat.IsSlide() {
-		filters = append(filters, fmt.Sprintf("[0:v]fps=60,scale=%d:%d:flags=lanczos:out_color_matrix=bt709:out_range=limited,setsar=1:1[%s]",
-			browser.ViewportWidth, browser.ViewportHeight, curLabel))
+		filters = append(filters, fmt.Sprintf("[0:v]fps=60,crop=%d:%d:0:0,scale=%d:%d:flags=lanczos:out_color_matrix=bt709:out_range=limited,setsar=1:1[%s]",
+			w, h, w, h, curLabel))
 	} else {
-		filters = append(filters, fmt.Sprintf("[0:v]fps=60,scale=%d:%d:flags=lanczos:in_range=full:out_range=limited:in_color_matrix=bt601:out_color_matrix=bt709,setsar=1:1[%s]",
-			browser.ViewportWidth, browser.ViewportHeight, curLabel))
+		filters = append(filters, fmt.Sprintf("[0:v]fps=60,crop=%d:%d:0:0,scale=%d:%d:flags=lanczos:in_range=full:out_range=limited:in_color_matrix=bt601:out_color_matrix=bt709,setsar=1:1[%s]",
+			w, h, w, h, curLabel))
 	}
 
 	overlayStartSec := 0.0
@@ -270,7 +276,7 @@ func buildBeatFilterGraph(in BeatInput, frames int64, durSec float64, camOverlay
 	}
 
 	if in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil {
-		filters = append(filters, zoomFilter(curLabel, "vzoom", frames, overlayStartSec, in.Beat.Camera.Zoom.Scale, *in.Capture.ZoomRect))
+		filters = append(filters, zoomFilter(curLabel, "vzoom", frames, overlayStartSec, in.Beat.Camera.Zoom.Scale, *in.Capture.ZoomRect, vp))
 		curLabel = "vzoom"
 	}
 
@@ -291,7 +297,8 @@ func overlayFilter(baseLabel string, inputIdx int, outLabel string, startSec flo
 	return fmt.Sprintf("[%s][%d:v]overlay=0:0:shortest=1[%s]", baseLabel, inputIdx, outLabel)
 }
 
-func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale float64, target browser.Rect) string {
+// zoomFilter zooms to target, a rectangle in CSS pixels of the viewport vp.
+func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale float64, target browser.Rect, vp scene.Viewport) string {
 	if scale <= 1.0 {
 		scale = 1.6
 	}
@@ -303,6 +310,8 @@ func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale f
 	activeFrames := max(totalFrames-startFrame, 2)
 	ramp := min(24, max(1, activeFrames/3))
 	cx, cy := target.Center()
+	cx, cy = cx*vp.DeviceScaleFactor, cy*vp.DeviceScaleFactor
+	w, h := vp.VideoSize()
 
 	// Smooth cosine ease-in, hold, cosine ease-out zoom centered on target rect.
 	pExpr := fmt.Sprintf("if(lt(in,%d),0,if(lt(in,%d),0.5-0.5*cos(PI*(in-%d)/%d),if(gt(in,%d),0.5-0.5*cos(PI*(%d-in)/%d),1)))",
@@ -312,7 +321,7 @@ func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale f
 	yExpr := fmt.Sprintf("clip(%.2f-(ih/zoom/2),0,ih-ih/zoom)", cy)
 
 	return fmt.Sprintf("[%s]zoompan=z='%s':x='%s':y='%s':d=1:s=%dx%d:fps=60[%s]",
-		inLabel, zExpr, xExpr, yExpr, browser.ViewportWidth, browser.ViewportHeight, outLabel)
+		inLabel, zExpr, xExpr, yExpr, w, h, outLabel)
 }
 
 func renderBeatAudio(ctx context.Context, in BeatInput, frames int64, workDir string) (string, error) {
@@ -396,8 +405,9 @@ func escapeConcatPath(p string) string {
 	return strings.ReplaceAll(p, "'", "'\\''")
 }
 
-func hashBeatVideoInput(in BeatInput, frames int64, theme scene.Theme) (string, error) {
+func hashBeatVideoInput(in BeatInput, frames int64, theme scene.Theme, vp scene.Viewport) (string, error) {
 	h := sha256.New()
+	fmt.Fprintf(h, "viewport:%+v\n", vp)
 	fmt.Fprintf(h, "%s|%d|%d|%v|%s|%s|%s\n", renderCacheVersion, frames, in.Capture.ActionsDoneAt.Milliseconds(), in.Beat.IsSlide(), theme.Accent, theme.Background, theme.Text)
 
 	if in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil {

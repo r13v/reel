@@ -1,6 +1,6 @@
 # reel — Agent Onboarding & Recording Guide
 
-Follow these steps to install `reel`, verify the environment, configure narration safely, and record a narrated 1080p60 walkthrough video (PR review, product demo, release notes, bug report, or tutorial).
+Follow these steps to install `reel`, verify the environment, configure narration safely, and record a narrated 60fps walkthrough video (PR review, product demo, release notes, bug report, or tutorial).
 
 ## 1. Check or Install `reel`
 
@@ -62,7 +62,7 @@ reel config set gemini
 
 ## 5. Record, Inspect, and Deliver
 
-1. Explore what the video must show (a PR, a feature, a flow, or a bug) and confirm the app URL (use `reel browser <url>` if manual login into `~/.reel/chrome` is required, or `--attach` for an existing Chrome session).
+1. Explore what the video must show (a PR, a feature, a flow, or a bug) and confirm the app URL (use `reel browser <url>` if manual login into `~/.reel/chrome` is required, or `--attach` for an existing Chrome session). For a repeatable login, such as in CI, set `auth` in the scene: `headers` with `${VAR}` values, or a Playwright `storageState` file.
 2. Write the scene YAML using semantic locators (`role`+`name`, `testid`, `label`), short spoken beats, chapters, and diff/title cards where helpful.
 3. Run `reel record <scene.yaml>` (or `reel record --out <dir> <scene.yaml>`).
 4. Inspect `out/review/report.md` (loudness near `-16 LUFS`, zero static freezes `> 4s`, beat alignment) and visually check `out/review/sheet.png` and `out/review/beats/`.

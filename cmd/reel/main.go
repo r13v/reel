@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -24,7 +25,7 @@ import (
 // version is set at release build time via -ldflags "-X main.version=...".
 var version = "dev"
 
-const helpText = `reel — record narrated 1080p60 web app walkthrough videos from a YAML scene
+const helpText = `reel — record narrated 60fps web app walkthrough videos from a YAML scene
 
 Usage:
   reel                                    Show this help
@@ -35,8 +36,9 @@ Usage:
   reel config theme [flags]               Customize default accent/background/text colors
   reel config path                        Print config file path
   reel update                             Update reel to the latest release
-  reel skill                              Print the full agent guide (SKILL.md)
-  reel preview [--attach] <scene.yaml>    Run scene visibly in Chrome (no TTS, no recording)
+  reel skill [references/<name>.md]      Print the agent guide (SKILL.md), or a reference it points to
+  reel preview [--attach] [--out <dir>] <scene.yaml>
+                                          Run scene visibly in Chrome (no TTS, no recording)
   reel record [--attach] [--out <dir>] <scene.yaml>
                                           Narrate, capture, render MP4 + subtitles + out/review/
   reel browser [url]                      Open ~/.reel/chrome visibly for manual login/setup
@@ -81,11 +83,20 @@ func run(args []string, stdout io.Writer) error {
 		}
 		return runUpdate(ctx, exe, os.Getenv("REEL_RELEASE_BASE_URL"), execCmd, os.Stdin, stdout, os.Stderr)
 	case "skill":
-		if len(args) > 1 {
-			return fmt.Errorf("skill takes no arguments")
+		switch len(args) {
+		case 1:
+			_, err := fmt.Fprint(stdout, skill.Markdown)
+			return err
+		case 2:
+			ref, err := skill.Reference(args[1])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprint(stdout, ref)
+			return err
+		default:
+			return fmt.Errorf("usage: reel skill [references/<name>.md]")
 		}
-		_, err := fmt.Fprint(stdout, skill.Markdown)
-		return err
 	case "preview":
 		return runPreview(ctx, args[1:])
 	case "record":
@@ -120,14 +131,27 @@ func runBrowser(ctx context.Context, args []string) error {
 func runPreview(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("preview", flag.ContinueOnError)
 	attach := fs.Bool("attach", false, "attach to running Chrome via chrome://inspect/#remote-debugging")
+	outDir := fs.String("out", "out", "output directory for fail/, the report of a failed step")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: reel preview [--attach] <scene.yaml>")
+		return fmt.Errorf("usage: reel preview [--attach] [--out <dir>] <scene.yaml>")
+	}
+	failDir, err := resetFailDir(*outDir)
+	if err != nil {
+		return err
 	}
 
 	sc, err := scene.Load(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	auth, err := sceneAuth(sc)
+	if err != nil {
+		return err
+	}
+	vp, err := sc.Viewport()
 	if err != nil {
 		return err
 	}
@@ -141,15 +165,21 @@ func runPreview(ctx context.Context, args []string) error {
 		Attach:        *attach,
 		HideSelectors: sc.Hide,
 		Theme:         resolvedTheme,
+		Auth:          auth,
+		Viewport:      vp,
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = sess.Close() }()
 
-	return sess.PreviewScene(ctx, sc, func(idx int, beat scene.Beat) {
+	err = sess.PreviewScene(ctx, sc, func(idx int, beat scene.Beat) {
 		fmt.Fprintf(os.Stderr, "[preview] beat %d/%d %s\n", idx+1, len(sc.Beats), beatLabel(beat))
 	})
+	if err != nil {
+		return failWithReport(sess, failDir, err)
+	}
+	return nil
 }
 
 func beatLabel(beat scene.Beat) string {
@@ -178,12 +208,25 @@ func runRecord(ctx context.Context, args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: reel record [--attach] [--out <dir>] <scene.yaml>")
 	}
+	failDir, err := resetFailDir(*outDir)
+	if err != nil {
+		return err
+	}
 
 	sc, err := scene.Load(fs.Arg(0))
 	if err != nil {
 		return err
 	}
 	resolvedTheme, err := resolveSceneTheme(sc)
+	if err != nil {
+		return err
+	}
+
+	auth, err := sceneAuth(sc)
+	if err != nil {
+		return err
+	}
+	vp, err := sc.Viewport()
 	if err != nil {
 		return err
 	}
@@ -204,16 +247,17 @@ func runRecord(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(workDir)
 
-	inputs, err := captureSceneInputs(ctx, sc, resolvedTheme, *attach, workDir, audioPaths, audioDurs, beatTargets)
+	inputs, err := captureSceneInputs(ctx, sc, vp, resolvedTheme, auth, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintf(os.Stderr, "[render] encoding video.mp4, subtitles, and transcript...\n")
 	renderRes, err := render.Render(ctx, inputs, render.Options{
-		OutDir: *outDir,
-		Title:  sc.Title,
-		Theme:  resolvedTheme,
+		OutDir:   *outDir,
+		Title:    sc.Title,
+		Theme:    resolvedTheme,
+		Viewport: vp,
 	})
 	if err != nil {
 		return err
@@ -303,9 +347,12 @@ func resolveSceneTheme(sc *scene.Scene) (scene.Theme, error) {
 func captureSceneInputs(
 	ctx context.Context,
 	sc *scene.Scene,
+	vp scene.Viewport,
 	theme scene.Theme,
+	auth *browser.Auth,
 	attach bool,
 	workDir string,
+	failDir string,
 	audioPaths []string,
 	audioDurs, beatTargets []time.Duration,
 ) ([]render.BeatInput, error) {
@@ -314,6 +361,8 @@ func captureSceneInputs(
 		Attach:        attach,
 		HideSelectors: sc.Hide,
 		Theme:         theme,
+		Auth:          auth,
+		Viewport:      vp,
 	})
 	if err != nil {
 		return nil, err
@@ -328,10 +377,10 @@ func captureSceneInputs(
 	fmt.Fprintf(os.Stderr, "[capture] recording %d beats...\n", len(sc.Beats))
 	caps, err := sess.RecordScene(ctx, sc, beatTargets, filepath.Join(workDir, "frames"))
 	if err != nil {
-		return nil, err
+		return nil, failWithReport(sess, failDir, err)
 	}
 
-	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, caps, theme, workDir)
+	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, vp, caps, theme, workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +427,7 @@ func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Sce
 	return slidePaths, nil
 }
 
-func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
+func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, vp scene.Viewport, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
 	camOverlayPaths := make([]string, len(sc.Beats))
 	calloutOverlayPaths := make([]string, len(sc.Beats))
 	for i, b := range sc.Beats {
@@ -396,7 +445,7 @@ func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.S
 			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_callout.png", i))
 			targetRect := caps[i].CalloutRect
 			if targetRect != nil && b.Camera != nil && b.Camera.Zoom != nil && caps[i].ZoomRect != nil {
-				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale)
+				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale, vp)
 				targetRect = &transformed
 			}
 			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, targetRect, theme, p); err != nil {
@@ -420,12 +469,12 @@ func printRecordSummary(renderRes *render.Result, rep *review.Report, reviewDir 
 	fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(reviewDir, "report.md"), filepath.Join(reviewDir, rep.ContactSheet))
 }
 
-func transformRectForZoom(target, zoomTarget browser.Rect, scale float64) browser.Rect {
+func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp scene.Viewport) browser.Rect {
 	if scale <= 1.0 {
 		scale = 1.6
 	}
-	w := float64(browser.ViewportWidth)
-	h := float64(browser.ViewportHeight)
+	w := float64(vp.Width)
+	h := float64(vp.Height)
 	cropW := w / scale
 	cropH := h / scale
 	cx, cy := zoomTarget.Center()
@@ -437,4 +486,27 @@ func transformRectForZoom(target, zoomTarget browser.Rect, scale float64) browse
 		W: target.W * scale,
 		H: target.H * scale,
 	}
+}
+
+// resetFailDir removes the fail report of an earlier run from outDir, and returns the
+// directory for the report of this run.
+func resetFailDir(outDir string) (string, error) {
+	dir := filepath.Join(outDir, "fail")
+	if err := os.RemoveAll(dir); err != nil {
+		return "", fmt.Errorf("remove old fail report: %w", err)
+	}
+	return dir, nil
+}
+
+// failWithReport writes the fail report of err, the error of a scene step, to dir and
+// names the report in the returned error.
+func failWithReport(sess *browser.Session, dir string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	path, reportErr := sess.WriteFailReport(dir, err)
+	if reportErr != nil {
+		return fmt.Errorf("%w\n(fail report not written: %w)", err, reportErr)
+	}
+	return fmt.Errorf("%w\nfail report: %s", err, path)
 }

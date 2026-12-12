@@ -1,4 +1,5 @@
 /reel
+/cmd/reel/reel
 /out/
 /ffbuild/
 internal/ff/bin/ffmpeg*
