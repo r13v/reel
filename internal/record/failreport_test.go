@@ -1,7 +1,8 @@
-package main
+package record
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,14 +18,18 @@ func TestInvalidSceneRemovesOldFailReport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, cmd := range []func(context.Context, []string) error{runPreview, runRecord} {
+	record := func(ctx context.Context, path string, opts Options) error {
+		_, err := Record(ctx, path, opts)
+		return err
+	}
+	for _, run := range []func(context.Context, string, Options) error{Preview, record} {
 		if err := os.MkdirAll(filepath.Dir(oldReport), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(oldReport, []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := cmd(context.Background(), []string{"--out", out, scenePath}); err == nil {
+		if err := run(context.Background(), scenePath, Options{OutDir: out, Log: io.Discard}); err == nil {
 			t.Fatal("expected the invalid scene to fail")
 		}
 		if _, err := os.Stat(oldReport); !os.IsNotExist(err) {

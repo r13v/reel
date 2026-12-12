@@ -2,23 +2,16 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
-	"time"
 
 	"github.com/r13v/reel/internal/browser"
-	"github.com/r13v/reel/internal/config"
-	"github.com/r13v/reel/internal/render"
-	"github.com/r13v/reel/internal/review"
-	"github.com/r13v/reel/internal/scene"
-	"github.com/r13v/reel/internal/tts"
+	"github.com/r13v/reel/internal/record"
 	"github.com/r13v/reel/skill"
 )
 
@@ -127,381 +120,49 @@ func runBrowser(ctx context.Context, args []string) error {
 	return browser.OpenInteractive(ctx, profileDir, startURL)
 }
 
-func runPreview(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("preview", flag.ContinueOnError)
+func parseSceneFlags(name, outHelp string, args []string) (string, record.Options, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	attach := fs.Bool("attach", false, "attach to running Chrome via chrome://inspect/#remote-debugging")
-	outDir := fs.String("out", "out", "output directory for fail/, the report of a failed step")
+	outDir := fs.String("out", "out", outHelp)
 	if err := fs.Parse(args); err != nil {
-		return err
+		return "", record.Options{}, err
 	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: reel preview [--attach] [--out <dir>] <scene.yaml>")
+		return "", record.Options{}, fmt.Errorf("usage: reel %s [--attach] [--out <dir>] <scene.yaml>", name)
 	}
-	failDir, err := resetFailDir(*outDir)
-	if err != nil {
-		return err
-	}
-
-	sc, err := scene.Load(fs.Arg(0))
-	if err != nil {
-		return err
-	}
-	auth, err := sceneAuth(sc)
-	if err != nil {
-		return err
-	}
-	vp, err := sc.Viewport()
-	if err != nil {
-		return err
-	}
-	resolvedTheme, err := resolveSceneTheme(sc)
-	if err != nil {
-		return err
-	}
-
-	sess, err := browser.Open(ctx, browser.Options{
-		Headless:      false,
-		Attach:        *attach,
-		HideSelectors: sc.Hide,
-		HUD:           sc.HUD,
-		Theme:         resolvedTheme,
-		Auth:          auth,
-		Viewport:      vp,
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = sess.Close() }()
-
-	err = sess.PreviewScene(ctx, sc, func(idx int, beat scene.Beat) {
-		fmt.Fprintf(os.Stderr, "[preview] beat %d/%d %s\n", idx+1, len(sc.Beats), beatLabel(beat))
-	})
-	if err != nil {
-		return failWithReport(sess, failDir, err)
-	}
-	return nil
+	return fs.Arg(0), record.Options{Attach: *attach, OutDir: *outDir, Log: os.Stderr}, nil
 }
 
-func beatLabel(beat scene.Beat) string {
-	if beat.Chapter != "" {
-		return beat.Chapter
+func runPreview(ctx context.Context, args []string) error {
+	path, opts, err := parseSceneFlags("preview", "output directory for fail/, the report of a failed step", args)
+	if err != nil {
+		return err
 	}
-	if beat.Say != "" {
-		return beat.Say
-	}
-	if beat.Card != nil {
-		return fmt.Sprintf("card(%s): %s", beat.Card.Kind, beat.Card.Title)
-	}
-	if beat.Diff != nil {
-		return fmt.Sprintf("diff: %s", beat.Diff.Path)
-	}
-	return ""
+	return record.Preview(ctx, path, opts)
 }
 
 func runRecord(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("record", flag.ContinueOnError)
-	attach := fs.Bool("attach", false, "attach to running Chrome via chrome://inspect/#remote-debugging")
-	outDir := fs.String("out", "out", "output directory for video.mp4, subtitles, transcript, and review/")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: reel record [--attach] [--out <dir>] <scene.yaml>")
-	}
-	failDir, err := resetFailDir(*outDir)
+	path, opts, err := parseSceneFlags("record", "output directory for video.mp4, subtitles, transcript, and review/", args)
 	if err != nil {
 		return err
 	}
-
-	sc, err := scene.Load(fs.Arg(0))
+	res, err := record.Record(ctx, path, opts)
 	if err != nil {
 		return err
 	}
-	resolvedTheme, err := resolveSceneTheme(sc)
-	if err != nil {
-		return err
-	}
-
-	auth, err := sceneAuth(sc)
-	if err != nil {
-		return err
-	}
-	vp, err := sc.Viewport()
-	if err != nil {
-		return err
-	}
-
-	if _, err := browser.CheckChrome(ctx); err != nil {
-		return err
-	}
-
-	audioPaths, audioDurs, beatTargets, err := synthesizeScene(ctx, sc)
-	if err != nil {
-		return err
-	}
-
-	workDir, err := os.MkdirTemp("", "reel-capture-*")
-	if err != nil {
-		return fmt.Errorf("create capture temp dir: %w", err)
-	}
-	defer os.RemoveAll(workDir)
-
-	inputs, err := captureSceneInputs(ctx, sc, vp, resolvedTheme, auth, *attach, workDir, failDir, audioPaths, audioDurs, beatTargets)
-	if err != nil {
-		return err
-	}
-
-	fmt.Fprintf(os.Stderr, "[render] encoding video.mp4, subtitles, and transcript...\n")
-	renderRes, err := render.Render(ctx, inputs, render.Options{
-		OutDir:   *outDir,
-		Title:    sc.Title,
-		Theme:    resolvedTheme,
-		Viewport: vp,
-	})
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "[render] done (%d/%d beat clips cached)\n", renderRes.CachedBeats, len(sc.Beats))
-
-	reviewDir := filepath.Join(*outDir, "review")
-	fmt.Fprintf(os.Stderr, "[review] analyzing %s...\n", renderRes.VideoPath)
-	rep, err := review.Generate(ctx, renderRes.VideoPath, renderRes.Timeline, reviewDir)
-	if err != nil {
-		return err
-	}
-
-	printRecordSummary(renderRes, rep, reviewDir)
+	printRecordSummary(res)
 	return nil
 }
 
-func synthesizeScene(ctx context.Context, sc *scene.Scene) ([]string, []time.Duration, []time.Duration, error) {
-	audioPaths := make([]string, len(sc.Beats))
-	audioDurs := make([]time.Duration, len(sc.Beats))
-	beatTargets := make([]time.Duration, len(sc.Beats))
-
-	needsVoice := false
-	for _, b := range sc.Beats {
-		if strings.TrimSpace(b.Say) != "" {
-			needsVoice = true
-			break
-		}
-	}
-
-	if needsVoice {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		env, err := tts.LoadEnv(cwd, sc.Dir)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("load config/.env: %w", err)
-		}
-		synth, err := tts.NewSynthesizer(sc.Voice, env)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-
-		ttsCached, ttsTotal := 0, 0
-		for i, b := range sc.Beats {
-			text := strings.TrimSpace(b.Say)
-			if text == "" {
-				continue
-			}
-			ttsTotal++
-			res, err := synth.Synthesize(ctx, text)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("beat[%d] TTS: %w", i, err)
-			}
-			audioPaths[i] = res.CachePath
-			audioDurs[i] = res.PCM.Duration()
-			if res.Cached {
-				ttsCached++
-			}
-		}
-		fmt.Fprintf(os.Stderr, "[tts] %d/%d beats ready (%d cached)\n", ttsTotal, ttsTotal, ttsCached)
-	}
-
-	for i, b := range sc.Beats {
-		d := audioDurs[i]
-		if b.Duration != nil && b.Duration.Duration > d {
-			d = b.Duration.Duration
-		}
-		beatTargets[i] = d
-	}
-	return audioPaths, audioDurs, beatTargets, nil
-}
-
-func resolveSceneTheme(sc *scene.Scene) (scene.Theme, error) {
-	cfgPath, err := config.DefaultPath()
-	if err != nil {
-		return scene.Theme{}, err
-	}
-	userCfg, _, err := config.Load(cfgPath)
-	if err != nil {
-		return scene.Theme{}, err
-	}
-	return scene.DefaultTheme().Merge(userCfg.Theme).Merge(sc.Theme), nil
-}
-
-func captureSceneInputs(
-	ctx context.Context,
-	sc *scene.Scene,
-	vp scene.Viewport,
-	theme scene.Theme,
-	auth *browser.Auth,
-	attach bool,
-	workDir string,
-	failDir string,
-	audioPaths []string,
-	audioDurs, beatTargets []time.Duration,
-) ([]render.BeatInput, error) {
-	sess, err := browser.Open(ctx, browser.Options{
-		Headless:      !attach,
-		Attach:        attach,
-		HideSelectors: sc.Hide,
-		HUD:           sc.HUD,
-		Theme:         theme,
-		Auth:          auth,
-		Viewport:      vp,
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = sess.Close() }()
-
-	slidePaths, err := renderSceneSlides(ctx, sess, sc, theme, workDir)
-	if err != nil {
-		return nil, err
-	}
-
-	fmt.Fprintf(os.Stderr, "[capture] recording %d beats...\n", len(sc.Beats))
-	caps, err := sess.RecordScene(ctx, sc, beatTargets, filepath.Join(workDir, "frames"))
-	if err != nil {
-		return nil, failWithReport(sess, failDir, err)
-	}
-
-	camOverlayPaths, calloutOverlayPaths, err := renderSceneOverlays(ctx, sess, sc, vp, caps, theme, workDir)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := sess.Close(); err != nil {
-		return nil, fmt.Errorf("close Chrome cleanly: %w", err)
-	}
-
-	inputs := make([]render.BeatInput, len(sc.Beats))
-	for i, b := range sc.Beats {
-		inputs[i] = render.BeatInput{
-			Index:              i,
-			Beat:               b,
-			AudioPath:          audioPaths[i],
-			AudioDuration:      audioDurs[i],
-			Capture:            caps[i],
-			SlidePath:          slidePaths[i],
-			CameraOverlayPath:  camOverlayPaths[i],
-			CalloutOverlayPath: calloutOverlayPaths[i],
-		}
-	}
-	return inputs, nil
-}
-
-func renderSceneSlides(ctx context.Context, sess *browser.Session, sc *scene.Scene, theme scene.Theme, workDir string) ([]string, error) {
-	slidePaths := make([]string, len(sc.Beats))
-	for i, b := range sc.Beats {
-		switch {
-		case b.Card != nil:
-			p := filepath.Join(workDir, "slides", fmt.Sprintf("beat_%03d_card.png", i))
-			if err := sess.RenderCard(ctx, *b.Card, theme, p); err != nil {
-				return nil, fmt.Errorf("beat[%d] card: %w", i, err)
-			}
-			slidePaths[i] = p
-		case b.Diff != nil:
-			p := filepath.Join(workDir, "slides", fmt.Sprintf("beat_%03d_diff.png", i))
-			if err := sess.RenderDiff(ctx, sc.Dir, *b.Diff, theme, p); err != nil {
-				return nil, fmt.Errorf("beat[%d] diff: %w", i, err)
-			}
-			slidePaths[i] = p
-		}
-	}
-	return slidePaths, nil
-}
-
-func renderSceneOverlays(ctx context.Context, sess *browser.Session, sc *scene.Scene, vp scene.Viewport, caps []browser.BeatCapture, theme scene.Theme, workDir string) ([]string, []string, error) {
-	camOverlayPaths := make([]string, len(sc.Beats))
-	calloutOverlayPaths := make([]string, len(sc.Beats))
-	for i, b := range sc.Beats {
-		if b.IsSlide() {
-			continue
-		}
-		if b.Camera != nil && (caps[i].DimRect != nil || caps[i].HighlightRect != nil) {
-			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_camera.png", i))
-			if err := sess.RenderCameraOverlay(ctx, caps[i].DimRect, caps[i].HighlightRect, theme, p); err != nil {
-				return nil, nil, fmt.Errorf("beat[%d] camera overlay: %w", i, err)
-			}
-			camOverlayPaths[i] = p
-		}
-		if b.Callout != nil {
-			p := filepath.Join(workDir, "overlays", fmt.Sprintf("beat_%03d_callout.png", i))
-			targetRect := caps[i].CalloutRect
-			if targetRect != nil && b.Camera != nil && b.Camera.Zoom != nil && caps[i].ZoomRect != nil {
-				transformed := transformRectForZoom(*targetRect, *caps[i].ZoomRect, b.Camera.Zoom.Scale, vp)
-				targetRect = &transformed
-			}
-			if err := sess.RenderCalloutOverlay(ctx, *b.Callout, targetRect, theme, p); err != nil {
-				return nil, nil, fmt.Errorf("beat[%d] callout overlay: %w", i, err)
-			}
-			calloutOverlayPaths[i] = p
-		}
-	}
-	return camOverlayPaths, calloutOverlayPaths, nil
-}
-
-func printRecordSummary(renderRes *render.Result, rep *review.Report, reviewDir string) {
+func printRecordSummary(res *record.Result) {
+	r, rep := res.Render, res.Review
 	fmt.Printf("video:      %s (%.2fs, %dx%d, SAR %s, %s+%s, bt709=%v, %d chapters)\n",
-		renderRes.VideoPath, rep.DurationSec, rep.Width, rep.Height, rep.SAR,
+		r.VideoPath, rep.DurationSec, rep.Width, rep.Height, rep.SAR,
 		rep.VideoCodec, rep.AudioCodec, rep.ColorBT709, len(rep.Chapters))
 	fmt.Printf("loudness:   I=%s LUFS (target -16.0), TP=%s dBTP, LRA=%s LU\n",
 		rep.Loudness.IntegratedLUFS, rep.Loudness.TruePeakDBTP, rep.Loudness.LRA)
 	fmt.Printf("freezes>4s: %d\n", len(rep.Freezes))
-	fmt.Printf("subtitles:  %s, %s\n", renderRes.SRTPath, renderRes.VTTPath)
-	fmt.Printf("transcript: %s\n", renderRes.TranscriptPath)
-	fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(reviewDir, "report.md"), filepath.Join(reviewDir, rep.ContactSheet))
-}
-
-func transformRectForZoom(target, zoomTarget browser.Rect, scale float64, vp scene.Viewport) browser.Rect {
-	if scale <= 1.0 {
-		scale = 1.6
-	}
-	w := float64(vp.Width)
-	h := float64(vp.Height)
-	cropW := w / scale
-	cropH := h / scale
-	cx, cy := zoomTarget.Center()
-	cropX := min(max(cx-cropW/2, 0), w-cropW)
-	cropY := min(max(cy-cropH/2, 0), h-cropH)
-	return browser.Rect{
-		X: (target.X - cropX) * scale,
-		Y: (target.Y - cropY) * scale,
-		W: target.W * scale,
-		H: target.H * scale,
-	}
-}
-
-func resetFailDir(outDir string) (string, error) {
-	dir := filepath.Join(outDir, "fail")
-	if err := os.RemoveAll(dir); err != nil {
-		return "", fmt.Errorf("remove old fail report: %w", err)
-	}
-	return dir, nil
-}
-
-func failWithReport(sess *browser.Session, dir string, err error) error {
-	if errors.Is(err, context.Canceled) {
-		return err
-	}
-	path, reportErr := sess.WriteFailReport(dir, err)
-	if reportErr != nil {
-		return fmt.Errorf("%w\n(fail report not written: %w)", err, reportErr)
-	}
-	return fmt.Errorf("%w\nfail report: %s", err, path)
+	fmt.Printf("subtitles:  %s, %s\n", r.SRTPath, r.VTTPath)
+	fmt.Printf("transcript: %s\n", r.TranscriptPath)
+	fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(res.ReviewDir, "report.md"), filepath.Join(res.ReviewDir, rep.ContactSheet))
 }
