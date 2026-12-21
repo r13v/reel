@@ -75,10 +75,16 @@
   hud.id = '__hud';
   hud.dataset.pos = window.__demoHudPosition;
 
+  let curX = null, curY = null;
   const place = (x, y) => {
+    curX = x; curY = y;
     cur.style.transform = touch ? 'translate(' + x + 'px,' + y + 'px)' : 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';
-    try { sessionStorage.setItem('__cur', x + ',' + y); } catch (e) {}
   };
+  window.addEventListener('pagehide', () => {
+    if (curX !== null) {
+      try { sessionStorage.setItem('__cur', curX + ',' + curY); } catch (e) {}
+    }
+  });
 
   let hudTimer = null;
   window.__demoShowKey = (label) => {
@@ -100,15 +106,18 @@
 
   const mount = () => {
     if (!document.documentElement) return;
-    applyTheme(window.__demoTheme);
-    if (!css.isConnected) document.documentElement.appendChild(css);
+    if (!css.isConnected) {
+      applyTheme(window.__demoTheme);
+      document.documentElement.appendChild(css);
+    }
     if (!cur.isConnected) document.documentElement.appendChild(cur);
     if (!ring.isConnected) document.documentElement.appendChild(ring);
     if (!hud.isConnected) document.documentElement.appendChild(hud);
   };
 
   const applyHide = () => {
-    const sels = window.__demoHideSelectors || [];
+    const sels = window.__demoHideSelectors;
+    if (!sels || sels.length === 0) return;
     for (const sel of sels) {
       try {
         document.querySelectorAll(sel).forEach((el) => el.setAttribute('data-demo-hide', ''));

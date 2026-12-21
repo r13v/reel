@@ -21,9 +21,11 @@ import (
 )
 
 type Options struct {
-	Attach bool
-	OutDir string
-	Log    io.Writer
+	Attach   bool
+	OutDir   string
+	Log      io.Writer
+	Video    scene.Video
+	Viewport *scene.Size
 }
 
 type Result struct {
@@ -33,12 +35,14 @@ type Result struct {
 }
 
 type run struct {
-	opts    Options
-	sc      *scene.Scene
-	vp      scene.Viewport
-	theme   scene.Theme
-	auth    *browser.Auth
-	failDir string
+	opts          Options
+	sc            *scene.Scene
+	vp            scene.Viewport
+	theme         scene.Theme
+	video         scene.Video
+	resolvedVideo scene.ResolvedVideo
+	auth          *browser.Auth
+	failDir       string
 }
 
 func prepare(scenePath string, opts Options) (*run, error) {
@@ -50,8 +54,13 @@ func prepare(scenePath string, opts Options) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	theme, err := resolveTheme(sc)
+	userCfg, err := loadUserConfig()
 	if err != nil {
+		return nil, err
+	}
+	theme := scene.DefaultTheme().Merge(userCfg.Theme).Merge(sc.Theme)
+	video := userCfg.Video.Merge(sc.Video).Merge(opts.Video).Trimmed()
+	if err := video.Validate(); err != nil {
 		return nil, err
 	}
 	auth, err := sceneAuth(sc)
@@ -62,7 +71,25 @@ func prepare(scenePath string, opts Options) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &run{opts: opts, sc: sc, vp: vp, theme: theme, auth: auth, failDir: failDir}, nil
+	if opts.Viewport != nil {
+		if opts.Viewport.Width < 1 || opts.Viewport.Height < 1 || opts.Viewport.Width > 3840 || opts.Viewport.Height > 3840 {
+			return nil, fmt.Errorf("viewport: width and height must be from 1 to 3840, got %dx%d", opts.Viewport.Width, opts.Viewport.Height)
+		}
+		vp.Width, vp.Height = opts.Viewport.Width, opts.Viewport.Height
+		if w, h := vp.FrameSize(); w > 8192 || h > 8192 {
+			return nil, fmt.Errorf("viewport x deviceScaleFactor is %dx%d; the video can be at most 8192 pixels on a side", w, h)
+		}
+	}
+	return &run{
+		opts:          opts,
+		sc:            sc,
+		vp:            vp,
+		theme:         theme,
+		video:         video,
+		resolvedVideo: video.Resolve(),
+		auth:          auth,
+		failDir:       failDir,
+	}, nil
 }
 
 func (r *run) logf(format string, args ...any) {
@@ -78,6 +105,7 @@ func (r *run) openSession(ctx context.Context, headless bool) (*browser.Session,
 		Theme:         r.theme,
 		Auth:          r.auth,
 		Viewport:      r.vp,
+		Video:         r.video,
 	})
 }
 
@@ -145,11 +173,16 @@ func Record(ctx context.Context, scenePath string, opts Options) (*Result, error
 		Title:    r.sc.Title,
 		Theme:    r.theme,
 		Viewport: r.vp,
+		Video:    r.video,
 	})
 	if err != nil {
 		return nil, err
 	}
 	r.logf("[render] done (%d/%d beat clips cached)\n", renderRes.CachedBeats, len(inputs))
+
+	if !r.resolvedVideo.Review {
+		return &Result{Render: renderRes}, nil
+	}
 
 	reviewDir := filepath.Join(opts.OutDir, "review")
 	r.logf("[review] analyzing %s...\n", renderRes.VideoPath)
@@ -216,10 +249,6 @@ func (r *run) capture(ctx context.Context, inputs []render.BeatInput, workDir st
 	}
 	defer func() { _ = sess.Close() }()
 
-	if err := r.renderSlides(ctx, sess, inputs, workDir); err != nil {
-		return err
-	}
-
 	r.logf("[capture] recording %d beats...\n", len(inputs))
 	caps, err := sess.RecordScene(ctx, r.sc, beatTargets(inputs), filepath.Join(workDir, "frames"))
 	if err != nil {
@@ -229,6 +258,9 @@ func (r *run) capture(ctx context.Context, inputs []render.BeatInput, workDir st
 		inputs[i].Capture = caps[i]
 	}
 
+	if err := r.renderSlides(ctx, sess, inputs, workDir); err != nil {
+		return err
+	}
 	if err := r.renderOverlays(ctx, sess, inputs, workDir); err != nil {
 		return err
 	}
@@ -305,16 +337,16 @@ func transformRectForZoom(target, zoomTarget media.Rect, scale float64, vp scene
 	}
 }
 
-func resolveTheme(sc *scene.Scene) (scene.Theme, error) {
+func loadUserConfig() (*config.Config, error) {
 	cfgPath, err := config.DefaultPath()
 	if err != nil {
-		return scene.Theme{}, err
+		return nil, err
 	}
 	userCfg, _, err := config.Load(cfgPath)
 	if err != nil {
-		return scene.Theme{}, err
+		return nil, err
 	}
-	return scene.DefaultTheme().Merge(userCfg.Theme).Merge(sc.Theme), nil
+	return userCfg, nil
 }
 
 func beatLabel(beat scene.Beat) string {

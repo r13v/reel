@@ -27,7 +27,14 @@ type transparentRGBA struct {
 }
 
 type setTransparentBGParams struct {
-	Color transparentRGBA `json:"color"`
+	Color *transparentRGBA `json:"color,omitempty"`
+}
+
+type slideRenderState struct {
+	active      bool
+	frameID     cdp.FrameID
+	transparent bool
+	configured  bool
 }
 
 var setTransparentBG = cdp.Command[setTransparentBGParams, cdp.Empty]{
@@ -293,54 +300,96 @@ func computeCalloutPosition(target *media.Rect, pos string, vw, vh float64) stri
 	}
 }
 
+func (s *Session) enterSlideMode(ctx context.Context) error {
+	if s.slideState.active {
+		return nil
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	if s.active.overlayScriptID != "" {
+		if _, err := call(callCtx, page.RemoveScriptToEvaluateOnNewDocument, page.RemoveScriptToEvaluateOnNewDocumentParams{
+			Identifier: s.active.overlayScriptID,
+		}); err != nil {
+			return fmt.Errorf("remove overlay script for slides: %w", err)
+		}
+		s.active.overlayScriptID = ""
+	}
+	if err := chromedp.Do(callCtx, chromedp.Navigate("about:blank")); err != nil {
+		return fmt.Errorf("reset tab for slides: %w", err)
+	}
+	ft, err := call(callCtx, page.GetFrameTree, cdp.Empty{})
+	if err != nil {
+		return fmt.Errorf("get slide frame tree: %w", err)
+	}
+	s.slideState = slideRenderState{
+		active:  true,
+		frameID: ft.FrameTree.Frame.ID,
+	}
+	return nil
+}
+
+func (s *Session) exitSlideMode(ctx context.Context) error {
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	if _, err := call(callCtx, setTransparentBG, setTransparentBGParams{}); err != nil {
+		return fmt.Errorf("restore page background: %w", err)
+	}
+	if err := s.screen.emulatePage(callCtx); err != nil {
+		return err
+	}
+	script, err := s.overlayScript()
+	if err != nil {
+		return err
+	}
+	idRes, err := call(callCtx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: script,
+	})
+	if err != nil {
+		return fmt.Errorf("reinstall cursor/HUD overlay script: %w", err)
+	}
+	s.active.overlayScriptID = idRes.Identifier
+	s.slideState = slideRenderState{}
+	return nil
+}
+
 func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, transparent bool) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o750); err != nil {
 		return fmt.Errorf("create slide output dir: %w", err)
 	}
 
-	parentCtx, releaseParent := s.bindContext(ctx)
-	defer releaseParent()
-	tabCtx, cancelTab := chromedp.NewContext(parentCtx)
-	defer func() {
-		_ = chromedp.Cancel(tabCtx)
-		cancelTab()
-	}()
+	if err := s.enterSlideMode(ctx); err != nil {
+		return err
+	}
+	callCtx, cancelCall := s.bindContext(ctx)
+	defer cancelCall()
 
-	if err := chromedp.Do(tabCtx, chromedp.Navigate("about:blank")); err != nil {
-		return fmt.Errorf("init slide tab: %w", err)
-	}
-
-	if err := s.screen.fitWindow(tabCtx); err != nil {
-		return fmt.Errorf("size slide tab: %w", err)
-	}
-	metrics := s.screen.cardMetrics()
-	if transparent {
-		metrics = s.screen.pageMetrics(false)
-	}
-	if _, err := call(tabCtx, emulation.SetDeviceMetricsOverride, metrics); err != nil {
-		return fmt.Errorf("size slide tab: %w", err)
-	}
-
-	if transparent {
-		if _, err := call(tabCtx, setTransparentBG, setTransparentBGParams{
-			Color: transparentRGBA{R: 0, G: 0, B: 0, A: 0},
-		}); err != nil {
-			return fmt.Errorf("set transparent background: %w", err)
+	if !s.slideState.configured || s.slideState.transparent != transparent {
+		metrics := s.screen.cardMetrics()
+		if transparent {
+			metrics = s.screen.overlayMetrics()
 		}
+		if _, err := call(callCtx, emulation.SetDeviceMetricsOverride, metrics); err != nil {
+			return fmt.Errorf("size slide tab: %w", err)
+		}
+		var bgParams setTransparentBGParams
+		if transparent {
+			bgParams.Color = &transparentRGBA{R: 0, G: 0, B: 0, A: 0}
+		}
+		if _, err := call(callCtx, setTransparentBG, bgParams); err != nil {
+			return fmt.Errorf("set slide background: %w", err)
+		}
+		s.slideState.transparent = transparent
+		s.slideState.configured = true
 	}
 
-	ft, err := call(tabCtx, page.GetFrameTree, cdp.Empty{})
-	if err != nil {
-		return fmt.Errorf("get slide frame tree: %w", err)
-	}
-	if _, err := call(tabCtx, page.SetDocumentContent, page.SetDocumentContentParams{
-		FrameID: ft.FrameTree.Frame.ID,
+	if _, err := call(callCtx, page.SetDocumentContent, page.SetDocumentContentParams{
+		FrameID: s.slideState.frameID,
 		HTML:    htmlContent,
 	}); err != nil {
 		return fmt.Errorf("set slide HTML: %w", err)
 	}
 
-	shot, err := call(tabCtx, page.CaptureScreenshot, page.CaptureScreenshotParams{
+	shot, err := call(callCtx, page.CaptureScreenshot, page.CaptureScreenshotParams{
 		Format: page.CaptureScreenshotFormatPng,
 	})
 	if err != nil {

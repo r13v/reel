@@ -18,6 +18,7 @@ type LoudnormStats struct {
 func MeasureLoudnorm(ctx context.Context, mediaPath string) (LoudnormStats, error) {
 	res, err := Run(ctx,
 		"-hide_banner", "-nostats",
+		"-threads", "1", "-filter_threads", "1",
 		"-i", mediaPath,
 		"-vn",
 		"-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",

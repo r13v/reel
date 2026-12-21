@@ -189,3 +189,31 @@ func TestSaveLoadThemeAndValidation(t *testing.T) {
 		t.Fatalf("expected invalid hex error on Save, got %v", err)
 	}
 }
+
+func TestSaveLoadVideoAndValidation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	crf := 18
+	rev := false
+	want := scene.Video{
+		Preset:  scene.PresetFast,
+		Size:    &scene.Size{Width: 1280, Height: 720},
+		FPS:     30,
+		CRF:     &crf,
+		Review:  &rev,
+		Capture: scene.VideoCapture{Quality: 88},
+	}
+	if err := Save(p, &Config{Video: want}); err != nil {
+		t.Fatalf("Save video failed: %v", err)
+	}
+	got, exists, err := Load(p)
+	if err != nil || !exists {
+		t.Fatalf("Load video failed: exists=%v err=%v", exists, err)
+	}
+	if got.Video.Preset != want.Preset || got.Video.FPS != want.FPS || got.Video.Size == nil || *got.Video.Size != *want.Size || got.Video.CRF == nil || *got.Video.CRF != crf || got.Video.Review == nil || *got.Video.Review != rev || got.Video.Capture.Quality != want.Capture.Quality {
+		t.Fatalf("video mismatch: got %+v want %+v", got.Video, want)
+	}
+
+	if err := Save(p, &Config{Video: scene.Video{Preset: "bogus"}}); err == nil || !strings.Contains(err.Error(), "video.preset") {
+		t.Fatalf("expected invalid preset error on Save, got %v", err)
+	}
+}

@@ -2,8 +2,11 @@ package ff
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +126,82 @@ func TestParseLoudnormJSON(t *testing.T) {
 		if _, err := ParseLoudnormJSON(bad); err == nil {
 			t.Fatalf("expected error for malformed loudnorm JSON %q", bad)
 		}
+	}
+}
+
+func TestBS1770MatchesFFmpegLoudnorm(t *testing.T) {
+	const rate = 48000
+	const totalFrames = rate * 10
+	pcm := make([]byte, totalFrames*4)
+	for i := range totalFrames {
+		env := 0.25
+		if i < rate*2 || i >= rate*8 {
+			env = 0.0
+		}
+		v := env * math.Sin(2*math.Pi*440*float64(i)/rate)
+		s := uint16(int16(math.Round(v * 32767)))
+		binary.LittleEndian.PutUint16(pcm[i*4:], s)
+		binary.LittleEndian.PutUint16(pcm[i*4+2:], s)
+	}
+
+	got := MeasureLoudnessPCM48kStereo(pcm)
+	if !got.Finite {
+		t.Fatal("expected finite loudness")
+	}
+
+	dir := t.TempDir()
+	wavPath := filepath.Join(dir, "in.wav")
+	wav := make([]byte, 44+len(pcm))
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(36+len(pcm)))
+	copy(wav[8:16], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 2)
+	binary.LittleEndian.PutUint32(wav[24:28], rate)
+	binary.LittleEndian.PutUint32(wav[28:32], rate*4)
+	binary.LittleEndian.PutUint16(wav[32:34], 4)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], uint32(len(pcm)))
+	copy(wav[44:], pcm)
+	if err := os.WriteFile(wavPath, wav, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ffStats, err := MeasureLoudnorm(context.Background(), wavPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ffI, err := strconv.ParseFloat(ffStats.InputI, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("BS.1770 got: I=%.2f TP=%.2f LRA=%.2f | ffmpeg: I=%s TP=%s LRA=%s",
+		got.IntegratedLUFS, got.TruePeakDBTP, got.LRA, ffStats.InputI, ffStats.InputTP, ffStats.InputLRA)
+	if math.Abs(got.IntegratedLUFS-ffI) > 0.25 {
+		t.Fatalf("BS.1770 I=%.2f LUFS vs ffmpeg loudnorm=%.2f LUFS", got.IntegratedLUFS, ffI)
+	}
+
+	NormalizePCM48kStereo(pcm, -16.0, -1.5)
+	after := MeasureLoudnessPCM48kStereo(pcm)
+	if math.Abs(after.IntegratedLUFS-(-16.0)) > 0.1 {
+		t.Fatalf("normalized I=%.2f LUFS, want -16.0", after.IntegratedLUFS)
+	}
+
+	normPath := filepath.Join(dir, "norm.wav")
+	copy(wav[44:], pcm)
+	if err := os.WriteFile(normPath, wav, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	normStats, err := MeasureLoudnorm(context.Background(), normPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	normI, err := strconv.ParseFloat(normStats.InputI, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(normI-(-16.0)) > 0.25 {
+		t.Fatalf("ffmpeg loudnorm on normalized WAV = %.2f LUFS, want -16.0 +/- 0.25", normI)
 	}
 }

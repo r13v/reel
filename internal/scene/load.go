@@ -46,6 +46,7 @@ func Load(path string) (*Scene, error) {
 	}
 
 	s.Theme = s.Theme.Trimmed()
+	s.Video = s.Video.Trimmed()
 	if len(s.Include) > 0 {
 		inc, err := loadIncludes(s.Include, s.Dir, []string{absPath})
 		if err != nil {
@@ -61,6 +62,7 @@ func Load(path string) (*Scene, error) {
 			return nil, err
 		}
 		s.Theme = inc.Theme.Merge(s.Theme)
+		s.Video = inc.Video.Merge(s.Video)
 		s.Hide = append(inc.Hide, s.Hide...)
 		s.Setup = append(inc.Setup, s.Setup...)
 		s.Beats = append(inc.Beats, s.Beats...)
@@ -99,6 +101,7 @@ func loadIncludes(paths []string, baseDir string, stack []string) (includeFile, 
 			return includeFile{}, fmt.Errorf("parse include %s: %w", rel, err)
 		}
 		inc.Theme = inc.Theme.Trimmed()
+		inc.Video = inc.Video.Trimmed()
 
 		incDir := filepath.Dir(abs)
 		resolveAuthPath(inc.Auth, incDir)
@@ -134,6 +137,7 @@ func (f *includeFile) merge(inc includeFile) error {
 		return err
 	}
 	f.Theme = f.Theme.Merge(inc.Theme)
+	f.Video = f.Video.Merge(inc.Video)
 	f.Hide = append(f.Hide, inc.Hide...)
 	f.Setup = append(f.Setup, inc.Setup...)
 	f.Beats = append(f.Beats, inc.Beats...)

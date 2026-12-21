@@ -16,10 +16,11 @@ import (
 )
 
 type tab struct {
-	id          target.ID
-	ctx         context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
-	cancel      context.CancelFunc
-	clockScript page.ScriptIdentifier
+	id              target.ID
+	ctx             context.Context //nolint:containedctx // chromedp models the live CDP tab handle as a context.Context
+	cancel          context.CancelFunc
+	clockScript     page.ScriptIdentifier
+	overlayScriptID page.ScriptIdentifier
 }
 
 const tabWaitTimeout = 10 * time.Second

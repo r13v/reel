@@ -76,6 +76,7 @@ type Scene struct {
 	URL       string   `yaml:"url,omitempty"`
 	Voice     Voice    `yaml:"voice,omitempty"`
 	Theme     Theme    `yaml:"theme,omitempty"`
+	Video     Video    `yaml:"video,omitempty"`
 	HUD       string   `yaml:"hud,omitempty"`
 	Include   []string `yaml:"include,omitempty"`
 	Hide      []string `yaml:"hide,omitempty"`
@@ -88,6 +89,7 @@ type Scene struct {
 
 type includeFile struct {
 	Theme     Theme    `yaml:"theme,omitempty"`
+	Video     Video    `yaml:"video,omitempty"`
 	Include   []string `yaml:"include,omitempty"`
 	Hide      []string `yaml:"hide,omitempty"`
 	Clock     *Clock   `yaml:"clock,omitempty"`
