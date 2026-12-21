@@ -241,19 +241,22 @@ func TestCardCoversVideo(t *testing.T) {
 }
 
 func TestScaledFrame(t *testing.T) {
-	frame := func(w, h int, devW, devH float64) page.EventScreencastFrame {
+	frame := func(w, h int, devW, devH float64, tint uint8) page.EventScreencastFrame {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		img.Pix[0] = tint
 		var b bytes.Buffer
-		if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
+		if err := jpeg.Encode(&b, img, nil); err != nil {
 			t.Fatal(err)
 		}
 		return page.EventScreencastFrame{Data: b.Bytes(), Metadata: &page.ScreencastFrameMetadata{DeviceWidth: devW, DeviceHeight: devH}}
 	}
 	record := func(frames ...page.EventScreencastFrame) *screencastRecorder {
 		r := &screencastRecorder{
-			sess:      &Session{screen: newScreen(scene.Viewport{Width: 320, Height: 640, DeviceScaleFactor: 1}, 1)},
-			framesDir: t.TempDir(),
-			results:   make([]media.BeatCapture, 1),
-			evDone:    make(chan struct{}),
+			sess:          &Session{screen: newScreen(scene.Viewport{Width: 320, Height: 640, DeviceScaleFactor: 1}, 1)},
+			framesDir:     t.TempDir(),
+			results:       make([]media.BeatCapture, 1),
+			lastFrameBeat: -1,
+			evDone:        make(chan struct{}),
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -268,12 +271,16 @@ func TestScaledFrame(t *testing.T) {
 		return r
 	}
 
-	full, scaled := frame(500, 640, 500, 640), frame(320, 410, 500, 640)
-	r := record(full, scaled, full)
+	full1, full2, scaled := frame(500, 640, 500, 640, 0), frame(500, 640, 500, 640, 255), frame(320, 410, 500, 640, 0)
+	r := record(full1, scaled, full2)
 	if n := len(r.results[0].Frames); n != 2 || r.scaledFrames != 1 {
 		t.Fatalf("a scaled frame between full ones: %d frames, %d scaled, want 2 frames, 1 scaled", n, r.scaledFrames)
 	}
-	r = record(frame(320, 410, 320, 410))
+	r = record(full1, full1)
+	if n := len(r.results[0].Frames); n != 1 {
+		t.Fatalf("consecutive identical frames: %d frames, want 1", n)
+	}
+	r = record(frame(320, 410, 320, 410, 0))
 	if n := len(r.results[0].Frames); n != 1 || r.scaledFrames != 0 {
 		t.Fatalf("a small frame of its metadata size: %d frames, %d scaled, want 1 frame, 0 scaled", n, r.scaledFrames)
 	}

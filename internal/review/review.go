@@ -2,12 +2,14 @@ package review
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -108,28 +110,46 @@ func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewD
 		})
 	}
 
-	if probe.Audio != nil {
-		loud, err := measureLoudness(ctx, videoPath)
-		if err != nil {
-			return nil, err
-		}
-		rep.Loudness = loud
+	targets, thumbPaths := buildBeatTargets(tl, rep, reviewDir)
+	uniqueTS, inlineSheet := planFrameExtraction(targets)
+	sheetPath := filepath.Join(reviewDir, "sheet.png")
 
-		silences, err := detectSilences(ctx, videoPath, rep.DurationSec)
-		if err != nil {
-			return nil, err
-		}
-		rep.Silences = silences
+	tmpDir, err := os.MkdirTemp(beatsDir, ".extract-*")
+	if err != nil {
+		return nil, fmt.Errorf("create review extract dir: %w", err)
 	}
+	defer os.RemoveAll(tmpDir)
 
-	freezes, err := detectFreezes(ctx, videoPath, rep.DurationSec)
+	rawRes, err := runSinglePassReview(ctx, videoPath, probe.Audio != nil, uniqueTS, tmpDir, sheetPath, inlineSheet)
 	if err != nil {
 		return nil, err
 	}
-	rep.Freezes = freezes
 
+	if err := applyAnalysis(rep, rawRes, probe.Audio != nil); err != nil {
+		return nil, err
+	}
+	exact, err := placeExtractedFrames(targets, uniqueTS, tmpDir)
+	if err != nil {
+		return nil, err
+	}
+	if !inlineSheet || !exact {
+		if err := buildContactSheet(ctx, thumbPaths, sheetPath); err != nil {
+			return nil, fmt.Errorf("build contact sheet: %w", err)
+		}
+	}
+
+	return rep, writeReportFiles(reviewDir, rep)
+}
+
+type frameTarget struct {
+	ts   float64
+	path string
+}
+
+func buildBeatTargets(tl render.Timeline, rep *Report, reviewDir string) ([]frameTarget, []string) {
+	var targets []frameTarget
 	var thumbPaths []string
-	maxTS := max(0.0, rep.DurationSec-0.05)
+	maxTS := max(0.0, rep.DurationSec-0.18)
 
 	for _, b := range tl.Beats {
 		startTS := min(b.Start.Seconds()+0.05, maxTS)
@@ -140,12 +160,10 @@ func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewD
 		startAbs := filepath.Join(reviewDir, startRel)
 		midAbs := filepath.Join(reviewDir, midRel)
 
-		if err := extractFrame(ctx, videoPath, startTS, startAbs); err != nil {
-			return nil, fmt.Errorf("extract beat %d start frame: %w", b.Index, err)
-		}
-		if err := extractFrame(ctx, videoPath, midTS, midAbs); err != nil {
-			return nil, fmt.Errorf("extract beat %d mid frame: %w", b.Index, err)
-		}
+		targets = append(targets,
+			frameTarget{ts: round3(startTS), path: startAbs},
+			frameTarget{ts: round3(midTS), path: midAbs},
+		)
 		thumbPaths = append(thumbPaths, startAbs, midAbs)
 
 		rep.Beats = append(rep.Beats, BeatAlignment{
@@ -162,37 +180,242 @@ func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewD
 			MidFrame:          midRel,
 		})
 	}
-
-	sheetPath := filepath.Join(reviewDir, "sheet.png")
-	if err := buildContactSheet(ctx, thumbPaths, sheetPath); err != nil {
-		return nil, fmt.Errorf("build contact sheet: %w", err)
-	}
-
-	jsonBytes, err := json.MarshalIndent(rep, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(reviewDir, "report.json"), jsonBytes, 0o600); err != nil {
-		return nil, fmt.Errorf("write report.json: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(reviewDir, "report.md"), []byte(formatMarkdown(rep)), 0o600); err != nil {
-		return nil, fmt.Errorf("write report.md: %w", err)
-	}
-
-	return rep, nil
+	return targets, thumbPaths
 }
 
-func measureLoudness(ctx context.Context, videoPath string) (LoudnessReport, error) {
-	stats, err := ff.MeasureLoudnorm(ctx, videoPath)
-	if err != nil {
-		return LoudnessReport{}, fmt.Errorf("review loudnorm measurement: %w", err)
+func planFrameExtraction(targets []frameTarget) ([]float64, bool) {
+	uniqueTS := make([]float64, 0, len(targets))
+	seen := make(map[float64]bool, len(targets))
+	strictlyIncreasing := true
+	for i, t := range targets {
+		if i > 0 && t.ts <= targets[i-1].ts {
+			strictlyIncreasing = false
+		}
+		if !seen[t.ts] {
+			seen[t.ts] = true
+			uniqueTS = append(uniqueTS, t.ts)
+		}
 	}
-	return LoudnessReport{
-		TargetLUFS:     -16.0,
-		IntegratedLUFS: stats.InputI,
-		TruePeakDBTP:   stats.InputTP,
-		LRA:            stats.InputLRA,
-	}, nil
+	slices.Sort(uniqueTS)
+	return uniqueTS, len(targets) > 0 && strictlyIncreasing && len(uniqueTS) == len(targets)
+}
+
+func applyAnalysis(rep *Report, rawRes ff.RawResult, hasAudio bool) error {
+	if hasAudio {
+		pcm, err := extractWAVData(rawRes.Stdout)
+		if err != nil {
+			return fmt.Errorf("review loudness PCM decode: %w", err)
+		}
+		stats := ff.MeasureLoudnessPCM48kStereo(pcm).FormatStats()
+		rep.Loudness = LoudnessReport{
+			TargetLUFS:     -16.0,
+			IntegratedLUFS: stats.InputI,
+			TruePeakDBTP:   stats.InputTP,
+			LRA:            stats.InputLRA,
+		}
+		rep.Silences = detectSilencesPCM48kStereo(pcm)
+	}
+	rep.Freezes = parseFreezes(rawRes.Stderr, rep.DurationSec)
+	return nil
+}
+
+func detectSilencesPCM48kStereo(pcm []byte) []Interval {
+	const (
+		sampleRate = 48000
+		minFrames  = 72000
+		thresh     = 184
+	)
+	totalFrames := len(pcm) / 4
+	var out []Interval
+	inSilence := false
+	startFrame := 0
+
+	flush := func(endFrame int) {
+		if !inSilence {
+			return
+		}
+		if durFrames := endFrame - startFrame; durFrames >= minFrames {
+			out = append(out, Interval{
+				StartSec:    round3(float64(startFrame) / sampleRate),
+				EndSec:      round3(float64(endFrame) / sampleRate),
+				DurationSec: round3(float64(durFrames) / sampleRate),
+			})
+		}
+		inSilence = false
+	}
+
+	for i := range totalFrames {
+		off := i * 4
+		l := int(int16(binary.LittleEndian.Uint16(pcm[off : off+2])))   //nolint:gosec // G115: PCM s16le bit reinterpretation
+		r := int(int16(binary.LittleEndian.Uint16(pcm[off+2 : off+4]))) //nolint:gosec // G115: PCM s16le bit reinterpretation
+		if l < 0 {
+			l = -l
+		}
+		if r < 0 {
+			r = -r
+		}
+		if l <= thresh && r <= thresh {
+			if !inSilence {
+				inSilence = true
+				startFrame = i
+			}
+		} else {
+			flush(i)
+		}
+	}
+	flush(totalFrames)
+	return out
+}
+
+func extractWAVData(raw []byte) ([]byte, error) {
+	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		return nil, fmt.Errorf("unexpected WAV stream header (%d bytes)", len(raw))
+	}
+	off := 12
+	for off+8 <= len(raw) {
+		id := string(raw[off : off+4])
+		size := int(binary.LittleEndian.Uint32(raw[off+4 : off+8]))
+		off += 8
+		if id == "data" {
+			if size > 0 && off+size <= len(raw) {
+				return raw[off : off+size], nil
+			}
+			return raw[off:], nil
+		}
+		if size < 0 || off+size > len(raw) {
+			break
+		}
+		off += size
+		if size%2 == 1 {
+			off++
+		}
+	}
+	return nil, fmt.Errorf("WAV stream missing data chunk")
+}
+
+func placeExtractedFrames(targets []frameTarget, uniqueTS []float64, tmpDir string) (bool, error) {
+	files, err := filepath.Glob(filepath.Join(tmpDir, "frame_*.png"))
+	if err != nil {
+		return false, err
+	}
+	slices.Sort(files)
+	if len(targets) == 0 {
+		return true, nil
+	}
+	if len(files) == 0 {
+		return false, fmt.Errorf("review extracted 0 beat frames")
+	}
+
+	exact := len(files) == len(uniqueTS)
+	tsToFile := make(map[float64]string, len(uniqueTS))
+	for i, ts := range uniqueTS {
+		idx := min(i, len(files)-1)
+		tsToFile[ts] = files[idx]
+	}
+
+	moved := make(map[string]string, len(files))
+	for _, t := range targets {
+		src := tsToFile[t.ts]
+		if dst, ok := moved[src]; ok {
+			raw, err := os.ReadFile(dst)
+			if err != nil {
+				return false, fmt.Errorf("duplicate beat frame %s: %w", dst, err)
+			}
+			//nolint:gosec // G703: t.path is constructed from reviewDir and beat index
+			if err := os.WriteFile(t.path, raw, 0o600); err != nil {
+				return false, fmt.Errorf("write duplicate beat frame %s: %w", t.path, err)
+			}
+			continue
+		}
+		if err := os.Rename(src, t.path); err != nil {
+			return false, fmt.Errorf("move extracted frame to %s: %w", t.path, err)
+		}
+		moved[src] = t.path
+	}
+	return exact, nil
+}
+
+func writeReportFiles(reviewDir string, rep *Report) error {
+	jsonBytes, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(reviewDir, "report.json"), jsonBytes, 0o600); err != nil {
+		return fmt.Errorf("write report.json: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(reviewDir, "report.md"), []byte(formatMarkdown(rep)), 0o600); err != nil {
+		return fmt.Errorf("write report.md: %w", err)
+	}
+	return nil
+}
+
+func runSinglePassReview(ctx context.Context, videoPath string, hasAudio bool, uniqueTS []float64, tmpDir, sheetPath string, inlineSheet bool) (ff.RawResult, error) {
+	var filters []string
+	if len(uniqueTS) > 0 {
+		parts := make([]string, len(uniqueTS))
+		for i, ts := range uniqueTS {
+			parts[i] = fmt.Sprintf("(gte(t,%.3f)*(isnan(prev_t)+lt(prev_t,%.3f)))", ts, ts)
+		}
+		selExpr := strings.Join(parts, "+")
+		filters = append(filters,
+			"[0:v]split=2[vfrz][vsel]",
+			"[vfrz]freezedetect=n=0.003:d=4[vfo]",
+		)
+		if inlineSheet {
+			cols := min(4, len(uniqueTS))
+			rows := (len(uniqueTS) + cols - 1) / cols
+			filters = append(filters,
+				fmt.Sprintf("[vsel]select='%s',setpts=N/TB,split=2[vpng][vsht]", selExpr),
+				fmt.Sprintf("[vsht]scale=-2:360:flags=bilinear,tile=%dx%d:padding=8:margin=8:color=0x111518[vsheet]", cols, rows),
+			)
+		} else {
+			filters = append(filters, fmt.Sprintf("[vsel]select='%s',setpts=N/TB[vpng]", selExpr))
+		}
+	} else {
+		filters = append(filters, "[0:v]freezedetect=n=0.003:d=4[vfo]")
+	}
+
+	args := []string{
+		"-y", "-hide_banner", "-nostats",
+		"-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
+		"-flags2", "fast",
+		"-skip_frame", "noref",
+		"-i", videoPath,
+		"-filter_complex", strings.Join(filters, ";"),
+		"-map", "[vfo]",
+		"-f", "null", "-",
+	}
+	if hasAudio {
+		args = append(args,
+			"-map", "0:a",
+			"-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+			"-f", "wav", "pipe:1",
+		)
+	}
+
+	if len(uniqueTS) > 0 {
+		args = append(args,
+			"-map", "[vpng]",
+			"-fps_mode", "passthrough",
+			"-c:v", "png", "-threads", "1", "-compression_level", "1", "-pred", "none",
+			filepath.Join(tmpDir, "frame_%04d.png"),
+		)
+	}
+	if inlineSheet {
+		args = append(args,
+			"-map", "[vsheet]",
+			"-frames:v", "1",
+			"-update", "1",
+			"-c:v", "png", "-threads", "1", "-compression_level", "1", "-pred", "none",
+			sheetPath,
+		)
+	}
+
+	res, err := ff.RunRaw(ctx, args...)
+	if err != nil {
+		return ff.RawResult{}, fmt.Errorf("review analysis: %w", err)
+	}
+	return res, nil
 }
 
 var (
@@ -202,20 +425,6 @@ var (
 	freezeEndRe    = regexp.MustCompile(`freeze_end:\s*([0-9.]+)`)
 	freezeDurRe    = regexp.MustCompile(`freeze_duration:\s*([0-9.]+)`)
 )
-
-func detectSilences(ctx context.Context, videoPath string, totalDurSec float64) ([]Interval, error) {
-	res, err := ff.Run(ctx,
-		"-hide_banner", "-nostats",
-		"-i", videoPath,
-		"-vn",
-		"-af", "silencedetect=n=-45dB:d=1.5",
-		"-f", "null", "-",
-	)
-	if err != nil {
-		return nil, fmt.Errorf("review silencedetect: %w", err)
-	}
-	return parseSilences(res.Stderr, totalDurSec), nil
-}
 
 func parseSilences(stderr string, totalDurSec float64) []Interval {
 	var out []Interval
@@ -250,20 +459,6 @@ func parseSilences(stderr string, totalDurSec float64) []Interval {
 		})
 	}
 	return out
-}
-
-func detectFreezes(ctx context.Context, videoPath string, totalDurSec float64) ([]Interval, error) {
-	res, err := ff.Run(ctx,
-		"-hide_banner", "-nostats",
-		"-i", videoPath,
-		"-an",
-		"-vf", "freezedetect=n=0.003:d=4",
-		"-f", "null", "-",
-	)
-	if err != nil {
-		return nil, fmt.Errorf("review freezedetect: %w", err)
-	}
-	return parseFreezes(res.Stderr, totalDurSec), nil
 }
 
 func parseFreezes(stderr string, totalDurSec float64) []Interval {
@@ -308,18 +503,6 @@ func parseFreezes(stderr string, totalDurSec float64) []Interval {
 	return out
 }
 
-func extractFrame(ctx context.Context, videoPath string, tsSec float64, outPath string) error {
-	_, err := ff.Run(ctx,
-		"-y", "-loglevel", "error",
-		"-ss", fmt.Sprintf("%.3f", tsSec),
-		"-i", videoPath,
-		"-frames:v", "1",
-		"-update", "1",
-		outPath,
-	)
-	return err
-}
-
 func buildContactSheet(ctx context.Context, frames []string, outPath string) error {
 	if len(frames) == 0 {
 		return fmt.Errorf("no frames to tile into contact sheet")
@@ -341,14 +524,16 @@ func buildContactSheet(ctx context.Context, frames []string, outPath string) err
 
 	cols := min(4, len(frames))
 	rows := (len(frames) + cols - 1) / cols
-	vf := fmt.Sprintf("scale=-2:360:flags=lanczos,tile=%dx%d:padding=8:margin=8:color=0x111518", cols, rows)
+	vf := fmt.Sprintf("scale=-2:360:flags=bilinear,tile=%dx%d:padding=8:margin=8:color=0x111518", cols, rows)
 
 	_, err := ff.Run(ctx,
 		"-y", "-loglevel", "error",
+		"-threads", "1", "-filter_threads", "1",
 		"-f", "concat", "-safe", "0", "-i", tmpList,
 		"-vf", vf,
 		"-frames:v", "1",
 		"-update", "1",
+		"-c:v", "png", "-compression_level", "1", "-pred", "none",
 		outPath,
 	)
 	return err

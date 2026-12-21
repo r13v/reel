@@ -32,6 +32,14 @@ theme:                                     # optional #RRGGBB overrides (default
   accent: "#3b82f6"                        # highlights, callout border/dot, card accent, diff hunks
   background: "#09090b"                    # card/diff/callout/HUD surface
   text: "#f8fafc"                          # card/diff/callout/HUD foreground text
+video:                                     # optional encoding/capture overrides (also in ~/.reel/config.yaml, include, or CLI flags)
+  preset: balanced                         # fast (CI, 30fps) | balanced (default, 60fps) | archival (60fps, smallest file)
+  size: {width: 1280, height: 720}         # optional output video downscale (keeps page viewport layout intact, like Playwright recordVideo.size)
+  fps: 60                                  # 1..60 (overrides preset default; scales capture & cursor stepping)
+  crf: 16                                  # 0..51 (optional override)
+  review: true                             # false skips out/review/ (CLI: --no-review)
+  capture:
+    quality: 90                            # JPEG capture quality 1..100
 hud: top                                   # key HUD place: top (default, clear of subtitles), top-left, top-right, bottom, bottom-left, bottom-right, or off
 include:
   - flows/login.yaml                       # merged before this file's hide, setup, beats
@@ -74,7 +82,7 @@ beats:
 
 ### `include` Files
 
-Included YAML files may contain only `theme`, `include`, `hide`, `clock`, `auth`, the device fields (`device`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent`), `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, only one file can set `auth`, and only one file can set the device fields. `reel` merges included `theme` before the current file's `theme` (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+Included YAML files may contain only `theme`, `video`, `include`, `hide`, `clock`, `auth`, the device fields (`device`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent`), `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, only one file can set `auth`, and only one file can set the device fields. `reel` merges included `theme` and `video` before the current file's entries (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
 
 ### Theme Customization
 

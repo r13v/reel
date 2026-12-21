@@ -34,6 +34,7 @@ type Options struct {
 	HUD           string
 	Auth          *Auth
 	Viewport      scene.Viewport
+	Video         scene.Video
 }
 
 type Session struct {
@@ -55,7 +56,9 @@ type Session struct {
 	tabsMu          sync.Mutex
 	clock           *clockState
 	auth            *Auth
+	video           scene.ResolvedVideo
 	screencast      *screencastRecorder
+	slideState      slideRenderState
 	actionStart     time.Time
 	prevActionStart time.Time
 	closed          bool
@@ -107,6 +110,18 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 			chromedp.UserDataDir(profileDir),
 			chromedp.WindowSize(vp.FrameSize()),
 			chromedp.Flag("hide-scrollbars", true),
+			chromedp.Flag("mute-audio", true),
+			chromedp.Flag("disable-component-update", true),
+			chromedp.Flag("disable-domain-reliability", true),
+			chromedp.Flag("disable-speech-api", true),
+			chromedp.Flag("disable-notifications", true),
+			chromedp.Flag("disable-crash-reporter", true),
+			chromedp.Flag("no-crash-upload", true),
+			chromedp.Flag("disable-field-trial-config", true),
+			chromedp.Flag("disable-background-mode", true),
+			chromedp.Flag("no-service-autorun", true),
+			chromedp.Flag("no-pings", true),
+			chromedp.Flag("disable-features", "Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,AutofillServerCommunication,PaintHolding,BackForwardCache,GlobalMediaControls,LensOverlay"),
 		)
 		if opts.Headless {
 			execOpts = append(execOpts, chromedp.Flag("force-device-scale-factor", strconv.FormatFloat(vp.DeviceScaleFactor, 'g', -1, 64)))
@@ -130,6 +145,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		theme:         scene.DefaultTheme().Merge(opts.Theme),
 		hud:           cmp.Or(opts.HUD, scene.DefaultHUD),
 		auth:          opts.Auth,
+		video:         opts.Video.Resolve(),
 		x:             float64(vp.Width) * 1200 / 1920,
 		y:             float64(vp.Height) * 650 / 1080,
 	}
@@ -147,7 +163,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return cleanupOnErr(err)
 	}
-	s.screen = newScreen(vp, dpr)
+	s.screen = newScreen(vp, dpr).withVideo(s.video)
 	if err := s.screen.fitWindow(tabCtx); err != nil {
 		return cleanupOnErr(err)
 	}
@@ -204,11 +220,13 @@ func (s *Session) prepareTab(t *tab) error {
 	if _, err := call(t.ctx, page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}); err != nil {
 		return fmt.Errorf("bypass page CSP for the overlay: %w", err)
 	}
-	if _, err := call(t.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+	idRes, err := call(t.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
 		Source: script,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("install cursor/HUD overlay script: %w", err)
 	}
+	t.overlayScriptID = idRes.Identifier
 	if s.clock != nil {
 		if err := s.addClockScript(t); err != nil {
 			return err
@@ -254,6 +272,11 @@ func (s *Session) bindContext(ctx context.Context) (context.Context, context.Can
 }
 
 func (s *Session) Navigate(ctx context.Context, rawURL string) error {
+	if s.slideState.active {
+		if err := s.exitSlideMode(ctx); err != nil {
+			return err
+		}
+	}
 	target, err := s.resolveURL(rawURL)
 	if err != nil {
 		return err

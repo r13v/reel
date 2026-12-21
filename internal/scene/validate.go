@@ -72,22 +72,7 @@ func (s *Scene) Validate() error {
 		return errors.New("url is required when scene has setup or browser beats")
 	}
 
-	if err := validateVoice(s.Voice, needsVoice); err != nil {
-		return fmt.Errorf("voice: %w", err)
-	}
-	if err := s.Theme.Validate(); err != nil {
-		return err
-	}
-	if err := validateHUD(s.HUD); err != nil {
-		return err
-	}
-	if err := s.validateClock(); err != nil {
-		return err
-	}
-	if err := s.validateAuth(); err != nil {
-		return err
-	}
-	if err := s.validateTouch(); err != nil {
+	if err := s.validateSettings(needsVoice); err != nil {
 		return err
 	}
 
@@ -109,6 +94,28 @@ func (s *Scene) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (s *Scene) validateSettings(needsVoice bool) error {
+	if err := validateVoice(s.Voice, needsVoice); err != nil {
+		return fmt.Errorf("voice: %w", err)
+	}
+	if err := s.Theme.Validate(); err != nil {
+		return err
+	}
+	if err := s.Video.Validate(); err != nil {
+		return err
+	}
+	if err := validateHUD(s.HUD); err != nil {
+		return err
+	}
+	if err := s.validateClock(); err != nil {
+		return err
+	}
+	if err := s.validateAuth(); err != nil {
+		return err
+	}
+	return s.validateTouch()
 }
 
 func validateBaseURL(raw string, schemes []string) error {

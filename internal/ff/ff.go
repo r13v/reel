@@ -80,6 +80,28 @@ func extractBinary() (string, error) {
 	return target, nil
 }
 
+type RawResult struct {
+	Stdout []byte
+	Stderr string
+}
+
+func RunRaw(ctx context.Context, args ...string) (RawResult, error) {
+	bin, err := Path()
+	if err != nil {
+		return RawResult{}, err
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	res := RawResult{Stdout: stdout.Bytes(), Stderr: stderr.String()}
+	if err != nil {
+		return res, fmt.Errorf("ffmpeg failed (%w): %s", err, tailLines(res.Stderr, 15))
+	}
+	return res, nil
+}
+
 func Run(ctx context.Context, args ...string) (Result, error) {
 	bin, err := Path()
 	if err != nil {

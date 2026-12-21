@@ -19,6 +19,7 @@ import (
 type Config struct {
 	Providers map[string]ProviderConfig `yaml:"providers,omitempty"`
 	Theme     scene.Theme               `yaml:"theme,omitempty"`
+	Video     scene.Video               `yaml:"video,omitempty"`
 }
 
 type ProviderConfig struct {
@@ -73,6 +74,7 @@ func Load(path string) (*Config, bool, error) {
 		cfg.Providers[name] = p
 	}
 	cfg.Theme = cfg.Theme.Trimmed()
+	cfg.Video = cfg.Video.Trimmed()
 	if err := cfg.Validate(); err != nil {
 		return nil, true, fmt.Errorf("invalid config %s: %w", path, err)
 	}
@@ -98,7 +100,10 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	return c.Theme.Validate()
+	if err := c.Theme.Validate(); err != nil {
+		return err
+	}
+	return c.Video.Validate()
 }
 
 func Save(path string, cfg *Config) error {
@@ -107,6 +112,7 @@ func Save(path string, cfg *Config) error {
 	}
 	clean := &Config{
 		Theme: cfg.Theme.Trimmed(),
+		Video: cfg.Video.Trimmed(),
 	}
 	for name, p := range cfg.Providers {
 		p.APIKey = strings.TrimSpace(p.APIKey)
@@ -125,7 +131,7 @@ func Save(path string, cfg *Config) error {
 	}
 
 	var data []byte
-	if len(clean.Providers) > 0 || !clean.Theme.IsZero() {
+	if len(clean.Providers) > 0 || !clean.Theme.IsZero() || !clean.Video.IsZero() {
 		var err error
 		data, err = yaml.Marshal(clean)
 		if err != nil {

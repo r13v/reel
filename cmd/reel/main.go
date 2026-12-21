@@ -8,10 +8,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/r13v/reel/internal/browser"
+	"github.com/r13v/reel/internal/ff"
 	"github.com/r13v/reel/internal/record"
+	"github.com/r13v/reel/internal/scene"
 	"github.com/r13v/reel/skill"
 )
 
@@ -31,7 +35,7 @@ Usage:
   reel skill [references/<name>.md]      Print the agent guide (SKILL.md), or a reference it points to
   reel preview [--attach] [--out <dir>] <scene.yaml>
                                           Run scene visibly in Chrome (no TTS, no recording)
-  reel record [--attach] [--out <dir>] <scene.yaml>
+  reel record [--attach] [--out <dir>] [--preset fast|balanced|archival] [--video-size WxH] [--fps N] [--crf N] [--viewport WxH] [--no-review] <scene.yaml>
                                           Narrate, capture, render MP4 + subtitles + out/review/
   reel browser [url]                      Open ~/.reel/chrome visibly for manual login/setup
 
@@ -141,12 +145,67 @@ func runPreview(ctx context.Context, args []string) error {
 	return record.Preview(ctx, path, opts)
 }
 
+func parseSizeFlag(flagName, raw string) (*scene.Size, error) {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(raw)), "x")
+	if len(parts) != 2 {
+		return nil, fmt.Errorf("invalid --%s %q (expected WxH, e.g. 1280x720)", flagName, raw)
+	}
+	w, err1 := strconv.Atoi(parts[0])
+	h, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("invalid --%s %q (expected positive WxH, e.g. 1280x720)", flagName, raw)
+	}
+	return &scene.Size{Width: w, Height: h}, nil
+}
+
 func runRecord(ctx context.Context, args []string) error {
-	path, opts, err := parseSceneFlags("record", "output directory for video.mp4, subtitles, transcript, and review/", args)
-	if err != nil {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	attach := fs.Bool("attach", false, "attach to running Chrome via chrome://inspect/#remote-debugging")
+	outDir := fs.String("out", "out", "output directory for video.mp4, subtitles, transcript, and review/")
+	preset := fs.String("preset", "", "video preset: fast, balanced, or archival")
+	videoSize := fs.String("video-size", "", "downscale output video to fit WxH while preserving page viewport (e.g. 1280x720)")
+	fps := fs.Int("fps", 0, "target output frame rate (1..60)")
+	crf := fs.Int("crf", -1, "override x264 CRF (0..51)")
+	viewport := fs.String("viewport", "", "override page CSS viewport as WxH (e.g. 1280x720)")
+	noReview := fs.Bool("no-review", false, "skip out/review/ generation")
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	res, err := record.Record(ctx, path, opts)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: reel record [--attach] [--out <dir>] [--preset fast|balanced|archival] [--video-size WxH] [--fps N] [--crf N] [--viewport WxH] [--no-review] <scene.yaml>")
+	}
+	opts := record.Options{
+		Attach: *attach,
+		OutDir: *outDir,
+		Log:    os.Stderr,
+		Video: scene.Video{
+			Preset: *preset,
+			FPS:    *fps,
+		},
+	}
+	if *videoSize != "" {
+		sz, err := parseSizeFlag("video-size", *videoSize)
+		if err != nil {
+			return err
+		}
+		opts.Video.Size = sz
+	}
+	if *crf >= 0 {
+		v := *crf
+		opts.Video.CRF = &v
+	}
+	if *noReview {
+		f := false
+		opts.Video.Review = &f
+	}
+	if *viewport != "" {
+		sz, err := parseSizeFlag("viewport", *viewport)
+		if err != nil {
+			return err
+		}
+		opts.Viewport = sz
+	}
+	res, err := record.Record(ctx, fs.Arg(0), opts)
 	if err != nil {
 		return err
 	}
@@ -156,13 +215,29 @@ func runRecord(ctx context.Context, args []string) error {
 
 func printRecordSummary(res *record.Result) {
 	r, rep := res.Render, res.Review
-	fmt.Printf("video:      %s (%.2fs, %dx%d, SAR %s, %s+%s, bt709=%v, %d chapters)\n",
-		r.VideoPath, rep.DurationSec, rep.Width, rep.Height, rep.SAR,
-		rep.VideoCodec, rep.AudioCodec, rep.ColorBT709, len(rep.Chapters))
-	fmt.Printf("loudness:   I=%s LUFS (target -16.0), TP=%s dBTP, LRA=%s LU\n",
-		rep.Loudness.IntegratedLUFS, rep.Loudness.TruePeakDBTP, rep.Loudness.LRA)
-	fmt.Printf("freezes>4s: %d\n", len(rep.Freezes))
+	if rep != nil {
+		fmt.Printf("video:      %s (%.2fs, %dx%d, SAR %s, %s+%s, bt709=%v, %d chapters)\n",
+			r.VideoPath, rep.DurationSec, rep.Width, rep.Height, rep.SAR,
+			rep.VideoCodec, rep.AudioCodec, rep.ColorBT709, len(rep.Chapters))
+		fmt.Printf("loudness:   I=%s LUFS (target -16.0), TP=%s dBTP, LRA=%s LU\n",
+			rep.Loudness.IntegratedLUFS, rep.Loudness.TruePeakDBTP, rep.Loudness.LRA)
+		fmt.Printf("freezes>4s: %d\n", len(rep.Freezes))
+	} else if probe, err := ff.Probe(r.VideoPath); err == nil && probe.Video != nil {
+		audioCodec := "none"
+		if probe.Audio != nil {
+			audioCodec = probe.Audio.Codec
+		}
+		fmt.Printf("video:      %s (%.2fs, %dx%d, %.0ffps, SAR %d:%d, %s+%s, bt709=%v, %d chapters)\n",
+			r.VideoPath, probe.Duration.Seconds(), probe.Video.Width, probe.Video.Height, probe.Video.FPS,
+			probe.Video.SARNum, probe.Video.SARDen, probe.Video.Codec, audioCodec, probe.Video.IsBT709(), len(probe.Chapters))
+	} else {
+		fmt.Printf("video:      %s (%.2fs)\n", r.VideoPath, r.Timeline.TotalDuration.Seconds())
+	}
 	fmt.Printf("subtitles:  %s, %s\n", r.SRTPath, r.VTTPath)
 	fmt.Printf("transcript: %s\n", r.TranscriptPath)
-	fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(res.ReviewDir, "report.md"), filepath.Join(res.ReviewDir, rep.ContactSheet))
+	if rep != nil {
+		fmt.Printf("review:     %s (sheet: %s)\n", filepath.Join(res.ReviewDir, "report.md"), filepath.Join(res.ReviewDir, rep.ContactSheet))
+	} else {
+		fmt.Printf("review:     skipped\n")
+	}
 }

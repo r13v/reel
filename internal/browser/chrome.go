@@ -14,7 +14,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
 const (
@@ -22,6 +24,17 @@ const (
 )
 
 var chromeVersionRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)\.(\d+)`)
+
+type chromeCheckKey struct {
+	path    string
+	size    int64
+	modTime time.Time
+}
+
+var (
+	chromeCheckMu    sync.Mutex
+	chromeCheckCache = map[chromeCheckKey]string{}
+)
 
 func supportedPlatform(goos, goarch string) bool {
 	switch goos {
@@ -82,6 +95,18 @@ func CheckChrome(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var key chromeCheckKey
+	var hasKey bool
+	if info, statErr := os.Stat(bin); statErr == nil {
+		key = chromeCheckKey{path: bin, size: info.Size(), modTime: info.ModTime()}
+		hasKey = true
+		chromeCheckMu.Lock()
+		ver, ok := chromeCheckCache[key]
+		chromeCheckMu.Unlock()
+		if ok {
+			return ver, nil
+		}
+	}
 	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("failed to check Chrome version: %w (%s)", err, strings.TrimSpace(string(out)))
@@ -93,6 +118,11 @@ func CheckChrome(ctx context.Context) (string, error) {
 	}
 	if major < MinChromeMajor {
 		return "", fmt.Errorf("chrome or chromium %d+ is required (found %s)", MinChromeMajor, ver)
+	}
+	if hasKey {
+		chromeCheckMu.Lock()
+		chromeCheckCache[key] = ver
+		chromeCheckMu.Unlock()
 	}
 	return ver, nil
 }

@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,8 @@ type screencastRecorder struct {
 	minFrameEpoch            float64
 	beatSkipped              time.Duration
 	frameSeq                 int
+	lastFrameBeat            int
+	lastFrameData            []byte
 	stopped                  bool
 	scaledFrames, fullFrames int
 	cancelEvs                context.CancelFunc
@@ -58,11 +61,17 @@ func (r *screencastRecorder) attach(ctx context.Context) error {
 	evs := chromedp.Events(evCtx, page.ScreencastFrame)
 	go r.eventLoop(evCtx, evs)
 
-	quality := int64(93)
-	if _, err := call(evCtx, page.StartScreencast, page.StartScreencastParams{
-		Format:  page.StartScreencastFormatJpeg,
-		Quality: &quality,
-	}); err != nil {
+	quality := int64(r.sess.video.CaptureQuality)
+	params := page.StartScreencastParams{
+		Format:        page.StartScreencastFormatJpeg,
+		Quality:       &quality,
+		EveryNthFrame: r.sess.video.EveryNthFrame,
+	}
+	if r.sess.screen.downscaled {
+		params.MaxWidth = int64(r.sess.screen.outW)
+		params.MaxHeight = int64(r.sess.screen.outH)
+	}
+	if _, err := call(evCtx, page.StartScreencast, params); err != nil {
 		cancelEvs()
 		<-r.evDone
 		return fmt.Errorf("start screencast: %w", err)
@@ -115,11 +124,12 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		}(f.SessionID)
 
 		metaTS := f.Metadata.Timestamp.Float64()
-		scaled, err := r.sess.screen.scaledFrame(f.Data, f.Metadata)
+		fw, fh, err := decodeFrameSize(f.Data)
 		if err != nil {
 			r.recordWriteErr(err)
 			continue
 		}
+		scaled := r.sess.screen.isScaledFrame(fw, fh, f.Metadata)
 		r.mu.Lock()
 		if scaled {
 			r.scaledFrames++
@@ -136,19 +146,28 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 			continue
 		}
 		bi := r.activeBeat
+		if r.lastFrameBeat == bi && bytes.Equal(r.lastFrameData, f.Data) {
+			r.mu.Unlock()
+			continue
+		}
 		rel := max(time.Since(r.beatStartWall)-r.beatSkipped, 0)
+		ts := rel.Seconds()
+		if n := len(r.results[bi].Frames); n > 0 && ts <= r.results[bi].Frames[n-1].Timestamp {
+			ts = r.results[bi].Frames[n-1].Timestamp + 0.001
+		}
 		r.frameSeq++
 		filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
-		data := append([]byte(nil), f.Data...)
+		r.lastFrameBeat = bi
+		r.lastFrameData = f.Data
 		r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
 			Path:      filePath,
-			Timestamp: rel.Seconds(),
+			Timestamp: ts,
 		})
 		r.writeWG.Add(1)
 		r.mu.Unlock()
 
-		r.recordWriteErr(r.sess.screen.checkFrame(data))
-		if err := os.WriteFile(filePath, data, 0o600); err != nil {
+		r.recordWriteErr(r.sess.screen.checkFrameSize(fw, fh))
+		if err := os.WriteFile(filePath, f.Data, 0o600); err != nil {
 			r.recordWriteErr(fmt.Errorf("write screencast frame %s: %w", filePath, err))
 		}
 		r.writeWG.Done()
@@ -156,11 +175,21 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 }
 
 func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error {
-	q := int64(93)
-	shot, err := call(r.sess.ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{
+	q := int64(r.sess.video.AnchorQuality)
+	params := page.CaptureScreenshotParams{
 		Format:  page.CaptureScreenshotFormatJpeg,
 		Quality: &q,
-	})
+	}
+	if sc := r.sess.screen; sc.downscaled {
+		params.Clip = &page.Viewport{
+			X:      0,
+			Y:      0,
+			Width:  float64(sc.vp.Width),
+			Height: float64(sc.vp.Height),
+			Scale:  float64(sc.outW) / (float64(sc.vp.Width) * sc.vp.DeviceScaleFactor),
+		}
+	}
+	shot, err := call(r.sess.ctx, page.CaptureScreenshot, params)
 	if err != nil {
 		return fmt.Errorf("capture anchor frame for beat %d: %w", bi, err)
 	}
@@ -168,11 +197,21 @@ func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error
 		return err
 	}
 	r.mu.Lock()
+	if r.lastFrameBeat == bi && bytes.Equal(r.lastFrameData, shot.Data) {
+		r.mu.Unlock()
+		return nil
+	}
+	ts := rel.Seconds()
+	if n := len(r.results[bi].Frames); n > 0 && ts <= r.results[bi].Frames[n-1].Timestamp {
+		ts = r.results[bi].Frames[n-1].Timestamp + 0.001
+	}
 	r.frameSeq++
 	filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
+	r.lastFrameBeat = bi
+	r.lastFrameData = shot.Data
 	r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
 		Path:      filePath,
-		Timestamp: rel.Seconds(),
+		Timestamp: ts,
 	})
 	r.mu.Unlock()
 	return os.WriteFile(filePath, shot.Data, 0o600)
@@ -248,8 +287,14 @@ func (r *screencastRecorder) recordBeat(ctx context.Context, i int, beat scene.B
 	}
 
 	r.mu.Lock()
-	r.results[i].ActionsDoneAt = time.Since(r.beatStartWall) - r.beatSkipped
+	actionsDone := time.Since(r.beatStartWall) - r.beatSkipped
+	r.results[i].ActionsDoneAt = actionsDone
 	r.mu.Unlock()
+	if len(beat.Do) > 0 {
+		if err := r.captureAnchorFrame(i, max(actionsDone, 0)); err != nil {
+			return err
+		}
+	}
 	if err := r.sess.captureBeatRects(ctx, beat, &r.results[i]); err != nil {
 		return fmt.Errorf("beat[%d]: %w", i, err)
 	}
@@ -317,7 +362,12 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 }
 
 func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *media.BeatCapture) error {
+	measured := make(map[scene.Locator]media.Rect)
 	measure := func(loc scene.Locator) (*media.Rect, error) {
+		if r, ok := measured[loc]; ok {
+			cp := r
+			return &cp, nil
+		}
 		el, err := s.waitActionable(ctx, loc, actionChecks{})
 		if err != nil {
 			return nil, err
@@ -327,7 +377,9 @@ func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *me
 		if err != nil {
 			return nil, err
 		}
-		return &r, nil
+		measured[loc] = r
+		cp := r
+		return &cp, nil
 	}
 
 	if beat.Camera != nil {

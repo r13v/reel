@@ -39,7 +39,11 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 		ms := min(max(dist*0.75, 220), 700)
 		dur = time.Duration(ms) * time.Millisecond
 	}
-	steps := int(dur / (16 * time.Millisecond))
+	stepInterval := s.video.PointerStep
+	if stepInterval <= 0 {
+		stepInterval = 16 * time.Millisecond
+	}
+	steps := int(dur / stepInterval)
 	if steps < 4 {
 		steps = 4
 	}
@@ -61,7 +65,7 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 				return err
 			}
 		}
-		if err := sleepCtx(ctx, 16*time.Millisecond); err != nil {
+		if err := sleepCtx(ctx, stepInterval); err != nil {
 			return err
 		}
 	}

@@ -45,22 +45,31 @@ type ChapterSpan struct {
 }
 
 type Timeline struct {
+	FPS           int           `json:"fps,omitempty"`
 	Beats         []BeatTiming  `json:"beats"`
 	Chapters      []ChapterSpan `json:"chapters"`
 	TotalFrames   int64         `json:"total_frames"`
 	TotalDuration time.Duration `json:"total_duration_ns"`
 }
 
-func frameDuration(frames int64) time.Duration {
-	return time.Duration(math.Round(float64(frames) * float64(time.Second) / float64(RenderFPS)))
+func frameDuration(frames int64, fps int) time.Duration {
+	return time.Duration(math.Round(float64(frames) * float64(time.Second) / float64(fps)))
 }
 
 func BuildTimeline(inputs []BeatInput) (Timeline, error) {
+	return BuildTimelineForFPS(inputs, RenderFPS)
+}
+
+func BuildTimelineForFPS(inputs []BeatInput, fps int) (Timeline, error) {
 	if len(inputs) == 0 {
 		return Timeline{}, fmt.Errorf("cannot build timeline for 0 beats")
 	}
+	if fps <= 0 {
+		fps = RenderFPS
+	}
 
 	tl := Timeline{
+		FPS:   fps,
 		Beats: make([]BeatTiming, len(inputs)),
 	}
 
@@ -92,9 +101,9 @@ func BuildTimeline(inputs []BeatInput) (Timeline, error) {
 			return Timeline{}, fmt.Errorf("beat[%d] resolved to non-positive duration %v", i, rawDur)
 		}
 
-		frames := max(int64(math.Ceil(rawDur.Seconds()*float64(RenderFPS))), 1)
-		start := frameDuration(frameCursor)
-		end := frameDuration(frameCursor + frames)
+		frames := max(int64(math.Ceil(rawDur.Seconds()*float64(fps))), 1)
+		start := frameDuration(frameCursor, fps)
+		end := frameDuration(frameCursor+frames, fps)
 		dur := end - start
 
 		var drift time.Duration
@@ -119,7 +128,7 @@ func BuildTimeline(inputs []BeatInput) (Timeline, error) {
 		frameCursor += frames
 	}
 	tl.TotalFrames = frameCursor
-	tl.TotalDuration = frameDuration(frameCursor)
+	tl.TotalDuration = frameDuration(frameCursor, fps)
 
 	for _, b := range tl.Beats {
 		if b.Chapter == "" {
