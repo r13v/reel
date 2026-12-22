@@ -22,7 +22,9 @@ import (
 type mockRule struct {
 	scene.Mock
 
+	index       int
 	body        []byte
+	events      []scene.MockEvent
 	contentType string
 	fromAction  bool
 	used        bool
@@ -44,8 +46,12 @@ func newMockRule(m scene.Mock) (*mockRule, error) {
 		r.contentType = "text/plain; charset=utf-8"
 		r.body = []byte(*m.Body)
 	case m.File != "":
-		r.contentType = cmp.Or(mime.TypeByExtension(filepath.Ext(m.File)), "application/octet-stream")
+		r.contentType = mime.TypeByExtension(filepath.Ext(m.File))
 		r.body, err = os.ReadFile(m.File)
+	}
+	if err == nil && m.Every != nil {
+		r.contentType = "text/event-stream"
+		r.events, err = m.Events(r.body)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("mock %s: %w", r, err)
@@ -76,6 +82,7 @@ func (s *Session) addMock(m scene.Mock, fromAction bool) error {
 	r.fromAction = fromAction
 	s.mocks.mu.Lock()
 	defer s.mocks.mu.Unlock()
+	r.index = len(s.mocks.rules)
 	s.mocks.rules = append(s.mocks.rules, r)
 	return nil
 }
@@ -173,6 +180,8 @@ func (s *Session) answerMock(ctx context.Context, e *fetch.EventRequestPaused) (
 	case r.Abort:
 		_, err := callBrowser(ctx, fetch.FailRequest, fetch.FailRequestParams{RequestID: e.RequestID, ErrorReason: network.ErrorReasonFailed})
 		return true, err
+	case r.Every != nil:
+		return true, s.streams.redirect(ctx, e.RequestID, r)
 	}
 	return true, fulfill(ctx, e.RequestID, cmp.Or(r.Status, http.StatusOK), r.body, r.responseHeaders(origin))
 }

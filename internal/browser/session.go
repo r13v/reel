@@ -58,6 +58,7 @@ type Session struct {
 	auth            *Auth
 	headerPrefix    string
 	mocks           mockSet
+	streams         *mockStreams
 	video           scene.ResolvedVideo
 	screencast      *screencastRecorder
 	slideState      slideRenderState
@@ -371,6 +372,9 @@ func (s *Session) Close() error {
 		}
 	}
 	closeErr := closeBrowser(tabs[0].ctx)
+	if s.streams != nil {
+		_ = s.streams.server.Close()
+	}
 	if s.tabCancel != nil {
 		s.tabCancel()
 	}

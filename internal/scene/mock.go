@@ -23,6 +23,7 @@ type Mock struct {
 	Abort        bool              `yaml:"abort,omitempty"`
 	Passthrough  bool              `yaml:"passthrough,omitempty"`
 	Delay        *Duration         `yaml:"delay,omitempty"`
+	Every        *Duration         `yaml:"every,omitempty"`
 }
 
 func (m Mock) EncodeJSON() ([]byte, error) {
@@ -84,12 +85,18 @@ func (m Mock) Validate() error {
 	if m.Delay != nil && m.Delay.Duration <= 0 {
 		return errors.New("mock.delay must be positive")
 	}
+	if m.Every != nil && m.Every.Duration <= 0 {
+		return errors.New("mock.every must be positive")
+	}
 	if m.Status != 0 && (m.Status < 200 || m.Status > 599) {
 		return errors.New("mock.status must be an HTTP status from 200 to 599")
 	}
 	for name, value := range m.Headers {
 		if !validHeaderName(name) {
 			return fmt.Errorf("mock.headers: invalid header name %q", name)
+		}
+		if m.Every != nil && strings.EqualFold(name, "Set-Cookie") {
+			return errors.New("mock.headers: Set-Cookie does not work with every")
 		}
 		if strings.ContainsFunc(value, unicode.IsControl) {
 			return fmt.Errorf("mock.headers.%s: the value has a line break or another control character", name)
@@ -122,6 +129,14 @@ func (m Mock) validateAnswer() error {
 	}
 	if (m.Abort || m.Passthrough) && (m.Status != 0 || len(m.Headers) > 0) {
 		return fmt.Errorf("mock: status and headers do not apply to %s", set[0])
+	}
+	if m.Every != nil && m.Body == nil && m.File == "" {
+		return errors.New("mock.every applies only to body and file")
+	}
+	if m.Body != nil {
+		if _, err := m.Events([]byte(*m.Body)); err != nil {
+			return fmt.Errorf("mock.body: %w", err)
+		}
 	}
 	if !m.JSON.IsZero() {
 		if _, err := m.EncodeJSON(); err != nil {

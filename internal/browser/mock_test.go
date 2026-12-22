@@ -111,3 +111,28 @@ func TestUnusedMockActionFailsScene(t *testing.T) {
 		t.Errorf("report.md misses the unused rule:\n%s", report)
 	}
 }
+
+func TestMockStream(t *testing.T) {
+	ctx, sess, base := openKitchenSink(t)
+	sse := filepath.Join(t.TempDir(), "chat.sse")
+	if err := os.WriteFile(sse, []byte("data: a\n\ndata: b\n\n: delay 400ms\ndata: c\n\ndata: [DONE]\n\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rules := []scene.Mock{
+		parseMock(t, `{url: /chat, method: POST, file: `+sse+`, every: 100ms}`),
+		parseMock(t, `{url: /endless, body: "data: a\n\n: delay 1h\ndata: b", every: 50ms}`),
+	}
+	late := parseMock(t, `{url: /chat, status: 429, headers: {Content-Type: text/plain}, body: "slow\n\ndown", every: 100ms}`)
+	const want = "200 | text/event-stream | true | data: a | data: b | pause data: c | data: [DONE]"
+	err := previewMocks(ctx, sess, base+"/mock", rules,
+		scene.Action{JS: `stream("/chat", {method: "POST", body: "{}"})`}, expectOut(want),
+		scene.Action{JS: `stream(other + "/chat", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})`}, expectOut(want),
+		scene.Action{Mock: &late},
+		scene.Action{JS: `stream("/chat")`}, expectOut("429 | text/plain | true | slow | down"),
+		scene.Action{JS: `void stream("/endless")`}, scene.Action{Wait: &scene.WaitAction{Response: "/endless"}},
+		scene.Action{JS: `navigator.permissions.query({name: "loopback-network"}).then((p) => { out.textContent = p.state; })`}, expectOut("granted"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

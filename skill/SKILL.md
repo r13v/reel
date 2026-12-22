@@ -121,9 +121,38 @@ beats:
 - Set one answer: `json` (a YAML value; keys are strings or numbers), `body` (text), `file` (such as `fixtures/tasks.json`), `abort: true` (network error), or `passthrough: true` (the real server). `status` alone gives an empty body.
 - `status` is 200 by default. `headers` adds or replaces response headers. `Content-Type` comes from the kind of answer or from the file extension. `delay` works with each answer.
 - For an API on another origin, `reel` adds the CORS headers and answers the preflight request. `headers` can replace them.
-- A page load is never mocked, also not in an iframe. WebSocket messages are not mocked. An SSE answer arrives all at once. An answer that a service worker takes from its cache is not mocked; a request that it sends to the network is.
+- A page load is never mocked, also not in an iframe. WebSocket messages are not mocked. An answer that a service worker takes from its cache is not mocked; a request that it sends to the network is.
 - A `mock` action that no request uses fails the scene. An unused rule of the scene gives a warning in the log and in `out/review/report.md`.
 - With `--attach`, the rules also apply to another tab of that Chrome when it loads or reloads a page while `reel` runs.
+
+#### Streaming Answers
+
+`every` streams an SSE answer event by event, such as the reply of an AI chat. It works with `body` and `file`, and needs Chrome 145+.
+
+```yaml
+url: http://localhost:3000
+mock:
+  - {url: /api/chat, method: POST, file: fixtures/chat.sse, delay: 800ms, every: 60ms}
+beats:
+  - do:
+      - click: {role: button, name: Send}
+```
+
+```text
+data: {"delta":"Hello"}
+
+data: {"delta":", dear"}
+
+: delay 400ms
+data: {"delta":" Ann"}
+
+data: [DONE]
+```
+
+- The file is plain SSE, with an empty line between events. To get one from a real API, save the output of `curl -N`.
+- `delay` is the time before the answer. `every` is the time between events. A `: delay <duration>` line in an event replaces `every` before that event; `reel` removes the line. Without `every`, the answer arrives all at once, and a `: delay` line is an error.
+- `Content-Type` is `text/event-stream` by default. `Set-Cookie` in `headers` does not work with `every`. Chrome runs at most 6 streams at the same time.
+- `reel` streams from a server on `127.0.0.1`. For this, it gives the origin of the scene `url` the Chrome permission to connect to `127.0.0.1` while `reel` runs, also with `--attach`. During that time, pages of this origin can send requests to other services on your computer. A page on another public origin, such as one in an iframe, does not get the permission, so its stream can fail.
 
 ### Device and Touch
 

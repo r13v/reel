@@ -12,12 +12,12 @@ func checkMockFiles(sc *scene.Scene) error {
 		if m.File == "" {
 			continue
 		}
-		info, err := os.Stat(m.File)
+		raw, err := os.ReadFile(m.File)
 		if err != nil {
 			return fmt.Errorf("mock.file: %w", err)
 		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("mock.file: %s is not a regular file", m.File)
+		if _, err := m.Events(raw); err != nil {
+			return fmt.Errorf("mock.file %s: %w", m.File, err)
 		}
 	}
 	return nil

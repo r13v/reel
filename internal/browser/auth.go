@@ -86,12 +86,17 @@ func (s *Session) setupNetwork(ctx context.Context, sc *scene.Scene) error {
 		s.headerPrefix = strings.TrimSuffix(p, "*")
 		patterns = []*fetch.RequestPattern{{URLPattern: p}}
 	}
-	if len(sc.AllMocks()) > 0 {
+	if mocks := sc.AllMocks(); len(mocks) > 0 {
 		patterns = []*fetch.RequestPattern{{URLPattern: "*"}}
+		if slices.ContainsFunc(mocks, func(m scene.Mock) bool { return m.Every != nil }) {
+			if err := s.startMockStreams(ctx); err != nil {
+				return err
+			}
+		}
 	}
 
 	seeds := map[string]bool{}
-	setupPatterns := slices.Clone(patterns)
+	setupPatterns := patterns
 	if a.Storage != nil {
 		for _, o := range a.Storage.Origins {
 			if len(o.LocalStorage) > 0 {
