@@ -188,6 +188,14 @@ func TestClockAndWaits(t *testing.T) {
 }
 
 func TestAuthAndTabs(t *testing.T) {
+	t.Run("auth only", func(t *testing.T) { testAuthAndTabs(t, nil) })
+	t.Run("with a mock rule", func(t *testing.T) {
+		testAuthAndTabs(t, []scene.Mock{{URL: "/api/data", Status: 204}})
+	})
+}
+
+func testAuthAndTabs(t *testing.T, mocks []scene.Mock) {
+	t.Helper()
 	es := startEnvServer(t)
 	host := strings.TrimPrefix(es.url, "http://")
 	auth := &Auth{
@@ -202,7 +210,7 @@ func TestAuthAndTabs(t *testing.T) {
 	}
 	ctx, sess := openEnvSession(t, auth)
 
-	sc := &scene.Scene{URL: es.url + "/secure", Clock: &scene.Clock{Start: "2026-06-01T10:00:00Z"}, Beats: []scene.Beat{{Do: []scene.Action{
+	sc := &scene.Scene{URL: es.url + "/secure", Mock: mocks, Clock: &scene.Clock{Start: "2026-06-01T10:00:00Z"}, Beats: []scene.Beat{{Do: []scene.Action{
 		expectOut("welcome"),
 		expectText("#ls", "dark"),
 		{Click: &scene.PointerAction{Locator: scene.Locator{Role: "link", Name: "Report"}}},

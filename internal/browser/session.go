@@ -56,6 +56,8 @@ type Session struct {
 	tabsMu          sync.Mutex
 	clock           *clockState
 	auth            *Auth
+	headerPrefix    string
+	mocks           mockSet
 	video           scene.ResolvedVideo
 	screencast      *screencastRecorder
 	slideState      slideRenderState

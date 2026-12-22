@@ -1,0 +1,113 @@
+package browser
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/r13v/reel/internal/scene"
+)
+
+func parseMock(t *testing.T, raw string) scene.Mock {
+	t.Helper()
+	var m scene.Mock
+	if err := yaml.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func previewMocks(ctx context.Context, sess *Session, url string, mocks []scene.Mock, actions ...scene.Action) error {
+	return sess.PreviewScene(ctx, &scene.Scene{URL: url, Mock: mocks, Beats: []scene.Beat{{Do: actions}}}, nil)
+}
+
+func TestKitchenSinkMock(t *testing.T) {
+	ctx, sess, base := openKitchenSink(t)
+	svg := filepath.Join(t.TempDir(), "logo.svg")
+	if err := os.WriteFile(svg, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7"/>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	js := func(expr string) scene.Action { return scene.Action{JS: expr} }
+	mock := func(raw string) scene.Action {
+		m := parseMock(t, raw)
+		return scene.Action{Mock: &m}
+	}
+	rules := []scene.Mock{
+		parseMock(t, `{url: /mock, body: the page itself}`),
+		parseMock(t, `{url: /api/tasks, json: [{id: 1, due: 2026-06-01}]}`),
+		parseMock(t, `{url: /api/tasks, method: post, status: 201, headers: {X-Demo: "yes"}}`),
+		parseMock(t, `{url: /logo, file: `+svg+`}`),
+		parseMock(t, `{url: /graphql, bodyContains: GetTasks, body: tasks}`),
+		parseMock(t, `{url: /graphql, bodyContains: GetUser, body: user}`),
+		parseMock(t, `{url: /never, body: x}`),
+	}
+	_, port, _ := strings.Cut(strings.TrimPrefix(base, "http://"), ":")
+	start := time.Now()
+	err := previewMocks(ctx, sess, base+"/mock", rules,
+		expectOut("-"),
+		js(`send("/api/tasks")`), expectOut(`200 [{"due":"2026-06-01","id":1}]`),
+		js(`post("/api/tasks", {})`), expectOut("201 yes"),
+		js(`logo.src = "/logo"`), scene.Action{Wait: &scene.WaitAction{JS: "logo.naturalWidth === 7"}},
+		js(`post("/graphql", {query: "GetTasks"})`), expectOut("200 tasks"),
+		js(`post("/graphql", {query: "GetUser"})`), expectOut("200 user"),
+
+		js(`send(other + "/api/tasks")`), expectOut(`200 [{"due":"2026-06-01","id":1}]`),
+		js(`post(other + "/api/tasks", {})`), expectOut("201 yes"),
+		js(`post(other + "/graphql", {query: "GetUser"})`), expectOut("200 user"),
+		mock(`{url: "HTTP://LOCALHOST:`+port+`/slow", body: done, delay: 1s}`),
+		js(`window.t0 = performance.now(); void post(other + "/slow", {})`), scene.Action{Wait: &scene.WaitAction{Response: "/slow"}},
+		scene.Action{Wait: &scene.WaitAction{JS: "performance.now() - t0 > 900", Timeout: dur(100 * time.Millisecond)}},
+		scene.Action{Wait: &scene.WaitAction{JS: `out.textContent === "200 done"`}},
+		js(`fetch(other + "/slow", {signal: AbortSignal.timeout(100)}).catch(() => {})`),
+
+		mock(`{url: /api/tasks, method: POST, status: 500, json: {error: boom}, delay: 1s}`),
+		js(`post("/api/tasks", {})`), scene.Action{Wait: &scene.WaitAction{Response: "/api/tasks", Status: 500}},
+		expectOut(`500 {"error":"boom"}`),
+		mock(`{url: /api/tasks, method: POST, passthrough: true}`),
+		js(`post("/api/tasks", {})`), expectOut("405 Method Not Allowed"),
+		js(`post(other + "/api/tasks", {})`), expectOut("network error"),
+		mock(`{url: /api/tasks, abort: true}`),
+		js(`send("/api/tasks")`), expectOut("network error"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, responses := sess.watch.logs(); strings.Contains(strings.Join(responses, "\n"), "paused request") {
+		t.Errorf("a request that the page cancelled is in the log: %q", responses)
+	}
+	if took := time.Since(start); took < time.Second {
+		t.Errorf("the scene took %s: delay had no effect", took)
+	}
+	if got := strings.Join(sess.UnusedMocks(), "|"); got != "/mock|/never" {
+		t.Errorf("unused scene rules = %q, want the page and /never", got)
+	}
+}
+
+func TestUnusedMockActionFailsScene(t *testing.T) {
+	ctx, sess, base := openKitchenSink(t)
+	typo := parseMock(t, `{url: /api/taks, method: post, bodyContains: Save, status: 500}`)
+	sc := &scene.Scene{URL: base + "/mock", Beats: []scene.Beat{{Do: []scene.Action{{Mock: &typo}}}}}
+	_, err := sess.RecordScene(ctx, sc, []time.Duration{time.Second}, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), `no request matched POST /api/taks (bodyContains "Save")`) {
+		t.Fatalf("got %v", err)
+	}
+	path, reportErr := sess.WriteFailReport(t.TempDir(), err)
+	if reportErr != nil {
+		t.Fatal(reportErr)
+	}
+	report, readErr := os.ReadFile(path)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if !strings.Contains(string(report), "Mock rules that matched no request (1)") {
+		t.Errorf("report.md misses the unused rule:\n%s", report)
+	}
+}

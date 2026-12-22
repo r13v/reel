@@ -82,6 +82,12 @@ func (s *Scene) Validate() error {
 		}
 	}
 
+	for i, m := range s.Mock {
+		if err := m.Validate(); err != nil {
+			return fmt.Errorf("mock[%d]: %w", i, err)
+		}
+	}
+
 	for i, a := range s.Setup {
 		if err := validateAction(a, false); err != nil {
 			return fmt.Errorf("setup[%d]: %w", i, err)
@@ -289,6 +295,7 @@ func actionOperations(a Action) []string {
 		{"dialog", a.Dialog != nil},
 		{"wait", a.Wait != nil},
 		{"clock", a.Clock != nil},
+		{"mock", a.Mock != nil},
 		{"tab", a.Tab != nil},
 		{"pause", a.Pause != nil},
 		{"expect", a.Expect != nil},
@@ -348,6 +355,8 @@ func validateAction(a Action, allowSkip bool) error {
 			return errors.New("clock.advance must be positive")
 		}
 		return nil
+	case "mock":
+		return a.Mock.Validate()
 	case "tab":
 		return validateTabAction(*a.Tab)
 	case "expect":
@@ -693,7 +702,7 @@ func (s *Scene) validateAuth() error {
 			return errors.New("auth.headers needs an http or https scene url: reel sends the headers to its origin only")
 		}
 		for name := range s.Auth.Headers {
-			if name == "" || strings.ContainsAny(name, " \t:") {
+			if !validHeaderName(name) {
 				return fmt.Errorf("auth.headers: invalid header name %q", name)
 			}
 		}

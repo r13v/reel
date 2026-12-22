@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<title>Mock</title>
+<style>body { font: 16px sans-serif; margin: 20px; }</style>
+</head>
+<body>
+<div id="out">-</div>
+<img id="logo" alt="logo">
+
+<script>
+	// send() returns when the answer is on the page, so a js action waits for it.
+	async function send(url, opts) {
+		let text;
+		try {
+			const res = await fetch(url, opts);
+			text = [res.status, await res.text(), res.headers.get("X-Demo")].filter(Boolean).join(" ");
+		} catch {
+			text = "network error";
+		}
+		document.getElementById("out").textContent = text;
+	}
+	const post = (url, body) => send(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+	const other = location.origin.replace("127.0.0.1", "localhost");
+</script>
+</body>
+</html>

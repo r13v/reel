@@ -358,6 +358,9 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 	if err := rec.stop(); err != nil {
 		return nil, err
 	}
+	if err := s.checkActionMocks(); err != nil {
+		return nil, err
+	}
 	return results, nil
 }
 
@@ -445,13 +448,13 @@ func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func
 			return fmt.Errorf("beat[%d]: %w", i, err)
 		}
 	}
-	return nil
+	return s.checkActionMocks()
 }
 
 func (s *Session) runSetup(ctx context.Context, sc *scene.Scene) error {
 	if sc.URL != "" {
 		s.SetBaseURL(sc.URL)
-		if err := s.applyAuth(ctx); err != nil {
+		if err := s.setupNetwork(ctx, sc); err != nil {
 			return err
 		}
 		if sc.Clock != nil {
