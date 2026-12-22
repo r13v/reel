@@ -181,7 +181,7 @@ func (s *Session) answerMock(ctx context.Context, e *fetch.EventRequestPaused) (
 		_, err := callBrowser(ctx, fetch.FailRequest, fetch.FailRequestParams{RequestID: e.RequestID, ErrorReason: network.ErrorReasonFailed})
 		return true, err
 	case r.Every != nil:
-		return true, s.streams.redirect(ctx, e.RequestID, r)
+		return true, s.redirectToStream(ctx, e.RequestID, r)
 	}
 	return true, fulfill(ctx, e.RequestID, cmp.Or(r.Status, http.StatusOK), r.body, r.responseHeaders(origin))
 }

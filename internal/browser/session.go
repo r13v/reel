@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -58,7 +59,7 @@ type Session struct {
 	auth            *Auth
 	headerPrefix    string
 	mocks           mockSet
-	streams         *mockStreams
+	streams         *http.Server
 	video           scene.ResolvedVideo
 	screencast      *screencastRecorder
 	slideState      slideRenderState
@@ -373,7 +374,7 @@ func (s *Session) Close() error {
 	}
 	closeErr := closeBrowser(tabs[0].ctx)
 	if s.streams != nil {
-		_ = s.streams.server.Close()
+		_ = s.streams.Close()
 	}
 	if s.tabCancel != nil {
 		s.tabCancel()

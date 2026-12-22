@@ -15,11 +15,6 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 )
 
-type mockStreams struct {
-	url    string
-	server *http.Server
-}
-
 func (s *Session) startMockStreams(ctx context.Context) error {
 	base, err := url.Parse(s.baseURL)
 	if err != nil {
@@ -40,18 +35,15 @@ func (s *Session) startMockStreams(ctx context.Context) error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{rule}/{request}", s.streamMock)
-	s.streams = &mockStreams{
-		url:    "http://" + ln.Addr().String(),
-		server: &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second},
-	}
-	go func() { _ = s.streams.server.Serve(ln) }()
+	s.streams = &http.Server{Addr: ln.Addr().String(), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = s.streams.Serve(ln) }()
 	return nil
 }
 
-func (st *mockStreams) redirect(ctx context.Context, id fetch.RequestID, r *mockRule) error {
+func (s *Session) redirectToStream(ctx context.Context, id fetch.RequestID, r *mockRule) error {
 	_, err := callBrowser(ctx, fetch.ContinueRequest, fetch.ContinueRequestParams{
 		RequestID: id,
-		URL:       fmt.Sprintf("%s/%d/%s", st.url, r.index, url.PathEscape(string(id))),
+		URL:       fmt.Sprintf("http://%s/%d/%s", s.streams.Addr, r.index, url.PathEscape(string(id))),
 	})
 	return err
 }
