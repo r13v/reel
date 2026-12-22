@@ -82,6 +82,7 @@ type Scene struct {
 	Hide      []string `yaml:"hide,omitempty"`
 	Clock     *Clock   `yaml:"clock,omitempty"`
 	Auth      *Auth    `yaml:"auth,omitempty"`
+	Mock      []Mock   `yaml:"mock,omitempty"`
 	Emulation `yaml:",inline"`
 	Setup     []Action `yaml:"setup,omitempty"`
 	Beats     []Beat   `yaml:"beats"`
@@ -94,6 +95,7 @@ type includeFile struct {
 	Hide      []string `yaml:"hide,omitempty"`
 	Clock     *Clock   `yaml:"clock,omitempty"`
 	Auth      *Auth    `yaml:"auth,omitempty"`
+	Mock      []Mock   `yaml:"mock,omitempty"`
 	Emulation `yaml:",inline"`
 	Setup     []Action `yaml:"setup,omitempty"`
 	Beats     []Beat   `yaml:"beats,omitempty"`
@@ -152,6 +154,7 @@ type Action struct {
 	Dialog   *DialogAction  `yaml:"dialog,omitempty"`
 	Wait     *WaitAction    `yaml:"wait,omitempty"`
 	Clock    *ClockAction   `yaml:"clock,omitempty"`
+	Mock     *Mock          `yaml:"mock,omitempty"`
 	Tab      *TabAction     `yaml:"tab,omitempty"`
 	Pause    *Duration      `yaml:"pause,omitempty"`
 	Expect   *ExpectAction  `yaml:"expect,omitempty"`

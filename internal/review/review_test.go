@@ -82,7 +82,7 @@ func TestGenerateReportAndContactSheet(t *testing.T) {
 	}
 
 	reviewDir := filepath.Join(outDir, "review")
-	rep, err := Generate(context.Background(), res.VideoPath, res.Timeline, reviewDir)
+	rep, err := Generate(context.Background(), res.VideoPath, res.Timeline, []string{"unused rule"}, reviewDir)
 	if err != nil {
 		t.Fatalf("review.Generate failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func assertReviewOutputs(t *testing.T, rep *Report, reviewDir string) {
 		t.Fatal(err)
 	}
 	md := string(mdBytes)
-	if !strings.Contains(md, "Loudness (target loudnorm I=-16 LUFS)") || !strings.Contains(md, "Static Segments (> 4s)") {
+	if !strings.Contains(md, "Loudness (target loudnorm I=-16 LUFS)") || !strings.Contains(md, "Static Segments (> 4s)") || !strings.Contains(md, "## Warnings\n\n- unused rule\n") {
 		t.Fatalf("report.md missing expected sections:\n%s", md)
 	}
 }

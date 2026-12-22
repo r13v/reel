@@ -66,9 +66,10 @@ type Report struct {
 	Freezes      []Interval      `json:"freezes"`
 	Beats        []BeatAlignment `json:"beats"`
 	ContactSheet string          `json:"contact_sheet"`
+	Warnings     []string        `json:"warnings,omitempty"`
 }
 
-func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewDir string) (*Report, error) {
+func Generate(ctx context.Context, videoPath string, tl render.Timeline, warnings []string, reviewDir string) (*Report, error) {
 	beatsDir := filepath.Join(reviewDir, "beats")
 	if err := os.MkdirAll(beatsDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create review dir %s: %w", reviewDir, err)
@@ -138,6 +139,7 @@ func Generate(ctx context.Context, videoPath string, tl render.Timeline, reviewD
 		}
 	}
 
+	rep.Warnings = warnings
 	return rep, writeReportFiles(reviewDir, rep)
 }
 
@@ -542,6 +544,13 @@ func buildContactSheet(ctx context.Context, frames []string, outPath string) err
 func formatMarkdown(r *Report) string {
 	var b strings.Builder
 	b.WriteString("# Reel Review Report\n\n")
+	if len(r.Warnings) > 0 {
+		b.WriteString("## Warnings\n\n")
+		for _, w := range r.Warnings {
+			fmt.Fprintf(&b, "- %s\n", w)
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("## Media\n\n")
 	fmt.Fprintf(&b, "- **Duration**: %.2fs\n", r.DurationSec)
 	fmt.Fprintf(&b, "- **Resolution**: %dx%d (SAR %s)\n", r.Width, r.Height, r.SAR)

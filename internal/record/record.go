@@ -43,6 +43,7 @@ type run struct {
 	resolvedVideo scene.ResolvedVideo
 	auth          *browser.Auth
 	failDir       string
+	warnings      []string
 }
 
 func prepare(scenePath string, opts Options) (*run, error) {
@@ -61,6 +62,9 @@ func prepare(scenePath string, opts Options) (*run, error) {
 	theme := scene.DefaultTheme().Merge(userCfg.Theme).Merge(sc.Theme)
 	video := userCfg.Video.Merge(sc.Video).Merge(opts.Video).Trimmed()
 	if err := video.Validate(); err != nil {
+		return nil, err
+	}
+	if err := checkMockFiles(sc); err != nil {
 		return nil, err
 	}
 	auth, err := sceneAuth(sc)
@@ -94,6 +98,14 @@ func prepare(scenePath string, opts Options) (*run, error) {
 
 func (r *run) logf(format string, args ...any) {
 	fmt.Fprintf(r.opts.Log, format, args...)
+}
+
+func (r *run) warnUnusedMocks(sess *browser.Session) {
+	for _, m := range sess.UnusedMocks() {
+		w := "mock rule of the scene matched no request: " + m
+		r.warnings = append(r.warnings, w)
+		r.logf("[warning] %s\n", w)
+	}
 }
 
 func (r *run) openSession(ctx context.Context, headless bool) (*browser.Session, error) {
@@ -137,6 +149,7 @@ func Preview(ctx context.Context, scenePath string, opts Options) error {
 	if err != nil {
 		return r.failWithReport(sess, err)
 	}
+	r.warnUnusedMocks(sess)
 	return nil
 }
 
@@ -186,7 +199,7 @@ func Record(ctx context.Context, scenePath string, opts Options) (*Result, error
 
 	reviewDir := filepath.Join(opts.OutDir, "review")
 	r.logf("[review] analyzing %s...\n", renderRes.VideoPath)
-	rep, err := review.Generate(ctx, renderRes.VideoPath, renderRes.Timeline, reviewDir)
+	rep, err := review.Generate(ctx, renderRes.VideoPath, renderRes.Timeline, r.warnings, reviewDir)
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +267,7 @@ func (r *run) capture(ctx context.Context, inputs []render.BeatInput, workDir st
 	if err != nil {
 		return r.failWithReport(sess, err)
 	}
+	r.warnUnusedMocks(sess)
 	for i := range inputs {
 		inputs[i].Capture = caps[i]
 	}

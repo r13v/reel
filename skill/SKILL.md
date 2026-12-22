@@ -50,6 +50,8 @@ clock: {start: "2026-06-01T10:00:00Z"}   # optional page clock, see "Clock and A
 auth:                                      # optional, see "Clock and Auth"
   headers: {Authorization: "Bearer ${DEMO_TOKEN}"}
   storageState: .reel-auth.json
+mock:                                      # optional fake network answers, see "Network Mocks"
+  - {url: /api/tasks, method: GET, json: [{id: 1, title: Ship v2}]}
 setup:                                     # executed off-camera before recording starts
   - goto: /tasks
 beats:
@@ -82,7 +84,7 @@ beats:
 
 ### `include` Files
 
-Included YAML files may contain only `theme`, `video`, `include`, `hide`, `clock`, `auth`, the device fields (`device`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent`), `setup`, and `beats`. `reel` resolves include paths and `auth.storageState` relative to the declaring YAML file. Only one file of a scene can set `clock`, only one file can set `auth`, and only one file can set the device fields. `reel` merges included `theme` and `video` before the current file's entries (parent overrides included), prepends included `hide`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
+Included YAML files may contain only `theme`, `video`, `include`, `hide`, `clock`, `auth`, `mock`, the device fields (`device`, `viewport`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent`), `setup`, and `beats`. `reel` resolves include paths, `auth.storageState`, and `mock.file` relative to the declaring YAML file. Only one file of a scene can set `clock`, only one file can set `auth`, and only one file can set the device fields. `reel` merges included `theme` and `video` before the current file's entries (parent overrides included), prepends included `hide`, `mock`, `setup`, and `beats` before the current file's entries, and rejects include cycles.
 
 ### Theme Customization
 
@@ -92,8 +94,66 @@ Default theme is Obsidian + Electric Blue (`accent: "#3b82f6"`, `background: "#0
 
 - `clock: {start: <RFC 3339 time>}` sets the page clock before the first load of the scene `url`. The clock replaces `Date`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, and `performance.now` in each page. It starts at `start` and then runs at normal speed. Use it for dates and times that must be the same in each recording.
 - `auth` sets the login state before the first load of the scene `url`:
-  - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. The scene `url` must use `http` or `https`. A value can contain `${VAR}`: `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. An unset or empty `VAR` fails the scene before Chrome starts. Run only scenes that you trust: a header can send any of these variables to the origin. With `--attach`, the other tabs of that Chrome also send the headers to the origin while `reel` runs.
+  - `headers` adds HTTP headers to each request to the origin of the scene `url`, in all tabs. The scene `url` must use `http` or `https`. A value can contain `${VAR}`: `reel` reads `VAR` from the environment, then from `.env` in the current folder or the scene folder. An unset or empty `VAR` fails the scene before Chrome starts. Run only scenes that you trust: a header can send any of these variables to the origin. With `--attach`, another tab of that Chrome also sends the headers to the origin when it loads or reloads a page while `reel` runs.
   - `storageState` is a Playwright storage state file (`cookies` and `origins[].localStorage`). `reel` sets the cookies and the localStorage before the first load. Chrome keeps the cookies in its profile after the run: in `~/.reel/chrome`, or with `--attach`, in the profile of that Chrome. Do not commit the storage state file.
+
+### Network Mocks
+
+`mock` answers requests of the page in place of the server. Use it to record without a backend, to show the same data in each recording, or to show an error or a loading state.
+
+```yaml
+url: http://localhost:3000/tasks
+mock:                                      # active from the first load, in all tabs
+  - {url: /api/tasks, method: GET, json: [{id: 1, title: Ship v2}]}
+  - {url: /graphql, bodyContains: GetUser, json: {data: {user: {name: Ann}}}}
+beats:
+  - do:
+      - mock: {url: /api/tasks, method: POST, status: 500, json: {error: boom}, delay: 1s}
+      - click: {role: button, name: Save}
+      - wait: {response: /api/tasks, status: 500}
+  - do:
+      - mock: {url: /api/tasks, method: POST, passthrough: true}   # the real server again
+      - click: {role: button, name: Retry}
+```
+
+- A rule matches by `url` (like `wait.url`: a part of the URL, or its path), and optionally by `method` and by `bodyContains`, a part of the request body.
+- The last matching rule wins. A `mock` action adds a rule that stays active until the end of the scene, so it overrides the earlier rules. Put a more exact rule after a general one: `/api/tasks` also matches `/api/tasks/1` and a dev server module such as `/src/api/tasks.ts`.
+- Set one answer: `json` (a YAML value; keys are strings or numbers), `body` (text), `file` (such as `fixtures/tasks.json`), `abort: true` (network error), or `passthrough: true` (the real server). `status` alone gives an empty body.
+- `status` is 200 by default. `headers` adds or replaces response headers. `Content-Type` comes from the kind of answer or from the file extension. `delay` works with each answer.
+- For an API on another origin, `reel` adds the CORS headers and answers the preflight request. `headers` can replace them.
+- A page load is never mocked, also not in an iframe. WebSocket messages are not mocked. An answer that a service worker takes from its cache is not mocked; a request that it sends to the network is.
+- A `mock` action that no request uses fails the scene. An unused rule of the scene gives a warning in the log and in `out/review/report.md`.
+- With `--attach`, the rules also apply to another tab of that Chrome when it loads or reloads a page while `reel` runs.
+
+#### Streaming Answers
+
+`every` streams an SSE answer event by event, such as the reply of an AI chat. It works with `body` and `file`.
+
+```yaml
+url: http://localhost:3000
+mock:
+  - {url: /api/chat, method: POST, file: fixtures/chat.sse, delay: 800ms, every: 60ms}
+beats:
+  - do:
+      - click: {role: button, name: Send}
+```
+
+```text
+data: {"delta":"Hello"}
+
+data: {"delta":", dear"}
+
+: delay 400ms
+data: {"delta":" Ann"}
+
+data: [DONE]
+```
+
+- The file is plain SSE, with an empty line between events. To get one from a real API, save the output of `curl -N`.
+- `delay` is the time before the answer. `every` is the time between events. A `: delay <duration>` line in an event replaces `every` before that event; `reel` removes the line. Without `every`, the answer arrives all at once, and a `: delay` line is an error.
+- `Content-Type` is `text/event-stream` by default. `Set-Cookie` in `headers` does not work with `every`. Chrome runs at most 6 streams at the same time.
+- `reel` streams from a server on `127.0.0.1`. Pages from `localhost` can use it at once. For an `https` scene `url`, `reel` gives that origin the Chrome permission to connect to `127.0.0.1` while `reel` runs, also with `--attach`; this needs Chrome 145+. During that time, pages of this origin can send requests to other services on your computer. Chrome blocks the stream on other public pages: a plain `http` site, or an origin that differs from the scene `url`, such as after a redirect or in an iframe.
+- `wait: {response: ...}` ends when the stream starts. To wait for the full reply, wait for its last text.
 
 ### Device and Touch
 
@@ -180,6 +240,7 @@ Each action item must set **exactly one** operation:
   - `expect: {<inline Locator>, url: "/tasks", hidden: false, value: "Open work"}`
   - `expect` does not wait. It fails at once when the condition is false.
 - **Clock**: `clock: {advance: 60s}` moves the page clock forward and runs, in time order, each timer that comes due. For example, a chart that adds a point every 10s gets 6 points at once. The scene must set `clock`. The advance applies to the top document of the active tab; an iframe gets the new time when it loads again.
+- **Network**: `mock: {url: "/api/tasks", method: POST, status: 500}` changes the answer to the requests that come after it. Put it before the action that sends the request. See "Network Mocks".
 - **Tabs**:
   - `tab: {url: "/report"}` waits up to 10s for a tab whose URL matches like `url`, and makes it the active tab. When several tabs match, `reel` uses the first one in the order they opened. Actions, the cursor overlay, and the recording then use that tab. Tabs that the scene opens, such as a `target="_blank"` link or `window.open`, count.
   - `tab: {index: 1}` makes the first tab active again. Index 2 and higher are the new tabs, in the order they opened. When a tab closes, the tabs after it move down by one.

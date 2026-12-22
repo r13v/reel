@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<title>Mock</title>
+<style>body { font: 16px sans-serif; margin: 20px; }</style>
+</head>
+<body>
+<div id="out">-</div>
+<img id="logo" alt="logo">
+
+<script>
+	// send() returns when the answer is on the page, so a js action waits for it.
+	async function send(url, opts) {
+		let text;
+		try {
+			const res = await fetch(url, opts);
+			text = [res.status, await res.text(), res.headers.get("X-Demo")].filter(Boolean).join(" ");
+		} catch {
+			text = "network error";
+		}
+		document.getElementById("out").textContent = text;
+	}
+	async function stream(url, opts) {
+		const res = await fetch(url, opts);
+		const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+		const chunks = [res.status, res.headers.get("Content-Type"), res.url === new URL(url, location).href];
+		for (let last = performance.now(); ;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			const now = performance.now();
+			chunks.push((now - last > 350 ? "pause " : "") + value.trim());
+			last = now;
+		}
+		document.getElementById("out").textContent = chunks.join(" | ");
+	}
+	const post = (url, body) => send(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+	const other = location.origin.replace("127.0.0.1", "localhost");
+</script>
+</body>
+</html>

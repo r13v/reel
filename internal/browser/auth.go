@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+
+	"github.com/r13v/reel/internal/scene"
 )
 
 type Auth struct {
@@ -64,33 +67,48 @@ const storageSeedPath = "/__reel_storage__"
 
 const storageSeedPage = "<!doctype html><title>reel</title>"
 
-func (s *Session) applyAuth(ctx context.Context) error {
+func (s *Session) setupNetwork(ctx context.Context, sc *scene.Scene) error {
+	for _, m := range sc.Mock {
+		if err := s.addMock(m, false); err != nil {
+			return err
+		}
+	}
 	a := s.auth
 	if a == nil {
-		return nil
+		a = &Auth{}
 	}
-	var headerPatterns []*fetch.RequestPattern
+	var patterns []*fetch.RequestPattern
 	if len(a.Headers) > 0 {
 		p, err := headerPattern(s.baseURL)
 		if err != nil {
 			return err
 		}
-		headerPatterns = []*fetch.RequestPattern{{URLPattern: p}}
+		s.headerPrefix = strings.TrimSuffix(p, "*")
+		patterns = []*fetch.RequestPattern{{URLPattern: p}}
 	}
+	if mocks := sc.AllMocks(); len(mocks) > 0 {
+		patterns = []*fetch.RequestPattern{{URLPattern: "*"}}
+		if slices.ContainsFunc(mocks, func(m scene.Mock) bool { return m.Every != nil }) {
+			if err := s.startMockStreams(ctx); err != nil {
+				return err
+			}
+		}
+	}
+
 	seeds := map[string]bool{}
-	patterns := headerPatterns
+	setupPatterns := patterns
 	if a.Storage != nil {
 		for _, o := range a.Storage.Origins {
 			if len(o.LocalStorage) > 0 {
 				seed := strings.TrimSuffix(o.Origin, "/") + storageSeedPath
 				seeds[seed] = true
-				patterns = append(patterns, &fetch.RequestPattern{URLPattern: seed})
+				setupPatterns = append(setupPatterns, &fetch.RequestPattern{URLPattern: seed})
 			}
 		}
 	}
 
-	if len(patterns) > 0 {
-		if err := s.interceptRequests(patterns, seeds); err != nil { //nolint:contextcheck // the interception lives as long as the session
+	if len(setupPatterns) > 0 {
+		if err := s.interceptRequests(setupPatterns, seeds); err != nil { //nolint:contextcheck // the interception lives as long as the session
 			return err
 		}
 	}
@@ -100,7 +118,7 @@ func (s *Session) applyAuth(ctx context.Context) error {
 		}
 	}
 	if len(seeds) > 0 {
-		if err := s.setInterceptPatterns(headerPatterns); err != nil {
+		if err := s.setInterceptPatterns(patterns); err != nil {
 			return fmt.Errorf("auth: end the localStorage setup: %w", err)
 		}
 	}
@@ -114,10 +132,10 @@ func (s *Session) interceptRequests(patterns []*fetch.RequestPattern, seeds map[
 			go s.answerPaused(browserCtx, e, seeds[e.Request.URL])
 		}
 	}); err != nil {
-		return fmt.Errorf("auth: %w", err)
+		return fmt.Errorf("listen for paused requests: %w", err)
 	}
 	if err := s.setInterceptPatterns(patterns); err != nil {
-		return fmt.Errorf("auth: enable request interception: %w", err)
+		return fmt.Errorf("enable request interception: %w", err)
 	}
 	return nil
 }
@@ -135,27 +153,31 @@ func (s *Session) setInterceptPatterns(patterns []*fetch.RequestPattern) error {
 func (s *Session) answerPaused(ctx context.Context, e *fetch.EventRequestPaused, seed bool) {
 	var err error
 	if seed {
-		_, err = callBrowser(ctx, fetch.FulfillRequest, fetch.FulfillRequestParams{
-			RequestID:       e.RequestID,
-			ResponseCode:    200,
-			ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html"}},
-			Body:            []byte(storageSeedPage),
-		})
+		err = fulfill(ctx, e.RequestID, 200, []byte(storageSeedPage), map[string]string{"Content-Type": "text/html"})
 	} else {
-		_, err = callBrowser(ctx, fetch.ContinueRequest, fetch.ContinueRequestParams{
-			RequestID: e.RequestID,
-			Headers:   withHeaders(e.Request.Headers, s.auth.Headers),
-		})
+		var answered bool
+		if answered, err = s.answerMock(ctx, e); !answered {
+			err = s.continueRequest(ctx, e)
+		}
 	}
-	if err != nil {
-		s.watch.add(&s.watch.responses, fmt.Sprintf("auth: answer the paused request %s: %v", e.Request.URL, err))
+	if err != nil && !strings.Contains(err.Error(), "Invalid InterceptionId") {
+		s.watch.add(&s.watch.responses, fmt.Sprintf("answer the paused request %s: %v", e.Request.URL, err))
 	}
+}
+
+func (s *Session) continueRequest(ctx context.Context, e *fetch.EventRequestPaused) error {
+	params := fetch.ContinueRequestParams{RequestID: e.RequestID}
+	if s.headerPrefix != "" && strings.HasPrefix(e.Request.URL, s.headerPrefix) {
+		params.Headers = withHeaders(e.Request.Headers, s.auth.Headers)
+	}
+	_, err := callBrowser(ctx, fetch.ContinueRequest, params)
+	return err
 }
 
 func withHeaders(req network.Headers, extra map[string]string) []*fetch.HeaderEntry {
 	out := make([]*fetch.HeaderEntry, 0, len(req)+len(extra))
 	for name, v := range req {
-		if _, ok := lookupFold(extra, name); ok {
+		if hasHeader(extra, name) {
 			continue
 		}
 		out = append(out, &fetch.HeaderEntry{Name: name, Value: fmt.Sprint(v)})
@@ -166,13 +188,13 @@ func withHeaders(req network.Headers, extra map[string]string) []*fetch.HeaderEn
 	return out
 }
 
-func lookupFold(m map[string]string, key string) (string, bool) {
-	for k, v := range m {
-		if strings.EqualFold(k, key) {
-			return v, true
+func hasHeader(headers map[string]string, name string) bool {
+	for k := range headers {
+		if strings.EqualFold(k, name) {
+			return true
 		}
 	}
-	return "", false
+	return false
 }
 
 func (s *Session) setStorage(ctx context.Context, st *StorageState) error {
@@ -220,6 +242,10 @@ func headerPattern(rawURL string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("auth: invalid scene url: %w", err)
 	}
+	return canonicalOrigin(u) + "/*", nil
+}
+
+func canonicalOrigin(u *url.URL) string {
 	scheme, host := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname())
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
@@ -227,5 +253,5 @@ func headerPattern(rawURL string) (string, error) {
 	if port := u.Port(); port != "" && port != map[string]string{"http": "80", "https": "443"}[scheme] {
 		host += ":" + port
 	}
-	return scheme + "://" + host + "/*", nil
+	return scheme + "://" + host
 }

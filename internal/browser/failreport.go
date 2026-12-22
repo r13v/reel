@@ -40,6 +40,9 @@ func (s *Session) WriteFailReport(dir string, cause error) (string, error) {
 	writeLogSection(&b, "Console errors", console)
 	writeLogSection(&b, "Uncaught exceptions", exceptions)
 	writeLogSection(&b, "Failed responses (HTTP status 400 or higher)", responses)
+	if unused := append(s.mocks.unused(false), s.mocks.unused(true)...); len(unused) > 0 {
+		writeLogSection(&b, "Mock rules that matched no request", unused)
+	}
 
 	reportPath := filepath.Join(dir, "report.md")
 	if err := os.WriteFile(reportPath, []byte(b.String()), 0o600); err != nil {

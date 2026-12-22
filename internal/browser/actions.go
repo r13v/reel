@@ -43,6 +43,8 @@ func (s *Session) runAction(ctx context.Context, a scene.Action, hooks ActionHoo
 		return s.runWait(ctx, *a.Wait)
 	case a.Clock != nil:
 		return s.runClock(ctx, *a.Clock)
+	case a.Mock != nil:
+		return s.addMock(*a.Mock, true)
 	case a.Tab != nil:
 		return s.runTab(ctx, *a.Tab)
 	case a.Pause != nil:
@@ -525,7 +527,24 @@ func (s *Session) checkCondition(ctx context.Context, loc scene.Locator, wantURL
 	return nil
 }
 
+func canonicalURL(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return raw
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	u, err := url.Parse(scheme + "://" + rest[:end])
+	if err != nil || u.Host == "" || u.User != nil {
+		return raw
+	}
+	return canonicalOrigin(u) + rest[end:]
+}
+
 func urlMatches(current, want string) bool {
+	want = canonicalURL(want)
 	if current == want || strings.Contains(current, want) {
 		return true
 	}

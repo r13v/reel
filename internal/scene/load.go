@@ -40,6 +40,7 @@ func Load(path string) (*Scene, error) {
 		}
 	}
 	resolveAuthPath(s.Auth, s.Dir)
+	resolveMockPaths(s.Mock, s.Dir)
 	resolveActionPaths(s.Setup, s.Dir)
 	for i := range s.Beats {
 		resolveActionPaths(s.Beats[i].Do, s.Dir)
@@ -64,6 +65,7 @@ func Load(path string) (*Scene, error) {
 		s.Theme = inc.Theme.Merge(s.Theme)
 		s.Video = inc.Video.Merge(s.Video)
 		s.Hide = append(inc.Hide, s.Hide...)
+		s.Mock = append(inc.Mock, s.Mock...)
 		s.Setup = append(inc.Setup, s.Setup...)
 		s.Beats = append(inc.Beats, s.Beats...)
 	}
@@ -105,6 +107,7 @@ func loadIncludes(paths []string, baseDir string, stack []string) (includeFile, 
 
 		incDir := filepath.Dir(abs)
 		resolveAuthPath(inc.Auth, incDir)
+		resolveMockPaths(inc.Mock, incDir)
 		resolveActionPaths(inc.Setup, incDir)
 		for i := range inc.Beats {
 			resolveActionPaths(inc.Beats[i].Do, incDir)
@@ -139,6 +142,7 @@ func (f *includeFile) merge(inc includeFile) error {
 	f.Theme = f.Theme.Merge(inc.Theme)
 	f.Video = f.Video.Merge(inc.Video)
 	f.Hide = append(f.Hide, inc.Hide...)
+	f.Mock = append(f.Mock, inc.Mock...)
 	f.Setup = append(f.Setup, inc.Setup...)
 	f.Beats = append(f.Beats, inc.Beats...)
 	return nil
@@ -169,6 +173,9 @@ func resolveActionPaths(actions []Action, dir string) {
 					actions[i].Upload.Files[j] = filepath.Join(dir, f)
 				}
 			}
+		}
+		if actions[i].Mock != nil {
+			actions[i].Mock.resolvePath(dir)
 		}
 		if len(actions[i].Skip) > 0 {
 			resolveActionPaths(actions[i].Skip, dir)
