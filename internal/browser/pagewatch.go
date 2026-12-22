@@ -46,6 +46,10 @@ func (s *Session) startPageWatch(tabCtx context.Context) error {
 			}
 		case *cdpruntime.EventExceptionThrown:
 			w.add(&w.exceptions, formatException(e.ExceptionDetails))
+		case *network.EventLoadingFailed:
+			if e.CorsErrorStatus != nil && e.CorsErrorStatus.CorsError == network.CorsErrorLocalNetworkAccessPermissionDenied {
+				w.add(&w.responses, "Chrome blocked a request to the local network. A mock with every works on a local page or on the https origin of the scene url")
+			}
 		case *network.EventResponseReceived:
 			if e.Type == network.ResourceTypePreflight {
 				return

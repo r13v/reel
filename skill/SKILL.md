@@ -127,7 +127,7 @@ beats:
 
 #### Streaming Answers
 
-`every` streams an SSE answer event by event, such as the reply of an AI chat. It works with `body` and `file`, and needs Chrome 145+.
+`every` streams an SSE answer event by event, such as the reply of an AI chat. It works with `body` and `file`.
 
 ```yaml
 url: http://localhost:3000
@@ -152,7 +152,8 @@ data: [DONE]
 - The file is plain SSE, with an empty line between events. To get one from a real API, save the output of `curl -N`.
 - `delay` is the time before the answer. `every` is the time between events. A `: delay <duration>` line in an event replaces `every` before that event; `reel` removes the line. Without `every`, the answer arrives all at once, and a `: delay` line is an error.
 - `Content-Type` is `text/event-stream` by default. `Set-Cookie` in `headers` does not work with `every`. Chrome runs at most 6 streams at the same time.
-- `reel` streams from a server on `127.0.0.1`. For this, it gives the origin of the scene `url` the Chrome permission to connect to `127.0.0.1` while `reel` runs, also with `--attach`. During that time, pages of this origin can send requests to other services on your computer. A page on another public origin, such as one in an iframe, does not get the permission, so its stream can fail.
+- `reel` streams from a server on `127.0.0.1`. Pages from `localhost` can use it at once. For an `https` scene `url`, `reel` gives that origin the Chrome permission to connect to `127.0.0.1` while `reel` runs, also with `--attach`; this needs Chrome 145+. During that time, pages of this origin can send requests to other services on your computer. Chrome blocks the stream on other public pages: a plain `http` site, or an origin that differs from the scene `url`, such as after a redirect or in an iframe.
+- `wait: {response: ...}` ends when the stream starts. To wait for the full reply, wait for its last text.
 
 ### Device and Touch
 

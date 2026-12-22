@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,9 +131,31 @@ func TestMockStream(t *testing.T) {
 		scene.Action{Mock: &late},
 		scene.Action{JS: `stream("/chat")`}, expectOut("429 | text/plain | true | slow | down"),
 		scene.Action{JS: `void stream("/endless")`}, scene.Action{Wait: &scene.WaitAction{Response: "/endless"}},
-		scene.Action{JS: `navigator.permissions.query({name: "loopback-network"}).then((p) => { out.textContent = p.state; })`}, expectOut("granted"),
 	)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMockStreamPermission(t *testing.T) {
+	var state StorageState
+	if err := json.Unmarshal([]byte(`{"origins": [{"origin": "https://reel.test", "localStorage": [{"name": "a", "value": "b"}]}]}`), &state); err != nil {
+		t.Fatal(err)
+	}
+	for sceneURL, want := range map[string]string{"https://reel.test/": "granted", "http://reel.test/": "prompt"} {
+		ctx, sess := openEnvSession(t, &Auth{Storage: &state})
+		sess.SetBaseURL(sceneURL)
+		rule := parseMock(t, `{url: /chat, body: "data: a", every: 50ms}`)
+		if err := sess.setupNetwork(ctx, &scene.Scene{URL: sceneURL, Mock: []scene.Mock{rule}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, act := range []scene.Action{
+			{JS: `navigator.permissions.query({name: "loopback-network"}).then((p) => { document.body.innerHTML = "<p id=out>" + p.state; })`},
+			expectOut(want),
+		} {
+			if err := sess.RunAction(ctx, act, ActionHooks{}); err != nil {
+				t.Errorf("%s: %v", sceneURL, err)
+			}
+		}
 	}
 }

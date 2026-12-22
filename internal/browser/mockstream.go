@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
@@ -26,7 +25,7 @@ func (s *Session) startMockStreams(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("mock: invalid scene url: %w", err)
 	}
-	if strings.HasPrefix(strings.ToLower(base.Scheme), "http") {
+	if base.Scheme == "https" {
 		if _, err := callBrowser(s.tabs[0].ctx, browser.SetPermission, browser.SetPermissionParams{ //nolint:contextcheck // the permission lives as long as the session
 			Permission: &browser.PermissionDescriptor{Name: "loopback-network"},
 			Setting:    browser.PermissionSettingGranted,
