@@ -268,32 +268,19 @@ func verifyKeyHUD(ctx context.Context, t *testing.T, sess *Session) {
 	t.Helper()
 	callCtx, cancel := sess.bindContext(ctx)
 	defer cancel()
-	const state = `(() => { const h = document.getElementById("__hud"), r = h.getBoundingClientRect();
-		return h.classList.contains("show") + " " + r.top + " " + (r.left + r.right - innerWidth); })()`
-	got, err := chromedp.Run(callCtx, chromedp.Evaluate[string](state))
-	if err != nil {
+	const watch = `(() => {
+		const h = document.getElementById("__hud");
+		h.style.transition = "none";
+		window.hudShown = [];
+		new MutationObserver(() => {
+			if (!h.classList.contains("show")) return;
+			const r = h.getBoundingClientRect();
+			hudShown.push(h.textContent + " " + r.top + " " + (r.left + r.right - innerWidth));
+		}).observe(h, { attributeFilter: ["class"] });
+	})()`
+	if _, err := chromedp.Run(callCtx, chromedp.Evaluate[any](watch)); err != nil {
 		t.Fatal(err)
 	}
-	if got != "true 44 0" {
-		t.Fatalf("HUD after Escape = %q, want shown 44px from the top and centered", got)
-	}
-	if _, err := chromedp.Run(callCtx, chromedp.Evaluate[any](`document.getElementById("__hud").classList.remove("show")`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := sess.RunAction(ctx, scene.Action{Key: "Escape", HUD: new(bool)}, ActionHooks{}); err != nil {
-		t.Fatalf("press Escape with hud: false failed: %v", err)
-	}
-	shown, err := chromedp.Run(callCtx, chromedp.Evaluate[bool](`document.getElementById("__hud").classList.contains("show")`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if shown {
-		t.Fatal("HUD shows for a key with hud: false")
-	}
-}
-
-func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
-	t.Helper()
 	if err := sess.PressKey(ctx, "Escape", true); err != nil {
 		t.Fatalf("press Escape failed: %v", err)
 	}
@@ -302,6 +289,20 @@ func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
 	}}, ActionHooks{}); err != nil {
 		t.Fatalf("expect Escape key events failed: %v", err)
 	}
+	if err := sess.RunAction(ctx, scene.Action{Key: "Escape", HUD: new(bool)}, ActionHooks{}); err != nil {
+		t.Fatalf("press Escape with hud: false failed: %v", err)
+	}
+	got, err := chromedp.Run(callCtx, chromedp.Evaluate[string](`hudShown.join("|")`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "Esc 44 0" {
+		t.Fatalf("HUD shown = %q, want once, 44px from the top and centered, and not for the key with hud: false", got)
+	}
+}
+
+func verifyKeyboardAndScroll(ctx context.Context, t *testing.T, sess *Session) {
+	t.Helper()
 	verifyKeyHUD(ctx, t, sess)
 	moveStart := time.Now()
 	if err := sess.MoveTo(ctx, 400, 300, 200*time.Millisecond); err != nil {
