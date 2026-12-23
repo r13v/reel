@@ -434,8 +434,64 @@ func (s *Session) RefreshRect(el *Element) (media.Rect, error) {
 	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return viewRect(this); }`)
 }
 
-func (s *Session) ScreenRect(el *Element) (media.Rect, error) {
-	return s.measure(el, `function() {`+jsViewRect+jsScrollIntoViewIfOutside+` return toScreen(viewRect(this)); }`)
+const jsTargetView = `async function(scroll) {` + jsViewRect + `
+	const view = async () => {
+		const seen = await new Promise((resolve) => {
+			const io = new IntersectionObserver(([e]) => { io.disconnect(); resolve(e.intersectionRect); });
+			io.observe(this);
+		});
+		const own = this.getBoundingClientRect(), at = viewRect(this), v = window.top.visualViewport;
+		const rect = toScreen(at);
+		const part = toScreen({ x: at.x + seen.x - own.x, y: at.y + seen.y - own.y, w: seen.width, h: seen.height });
+		const w = Math.min(part.x + part.w, v.width * v.scale) - Math.max(part.x, 0);
+		const h = Math.min(part.y + part.h, v.height * v.scale) - Math.max(part.y, 0);
+		// The most that this element can show: a scroll container around it can be smaller.
+		let maxW = Math.min(rect.w, v.width * v.scale), maxH = Math.min(rect.h, v.height * v.scale);
+		for (let n = this; n; n = n.parentElement || n.ownerDocument.defaultView.frameElement) {
+			if (n === this) continue;
+			const st = n.ownerDocument.defaultView.getComputedStyle(n);
+			if (n.localName !== 'iframe' && (n === n.ownerDocument.documentElement || n === n.ownerDocument.body)) continue;
+			if (n.localName === 'iframe' || st.overflowX !== 'visible') maxW = Math.min(maxW, n.clientWidth * v.scale);
+			if (n.localName === 'iframe' || st.overflowY !== 'visible') maxH = Math.min(maxH, n.clientHeight * v.scale);
+		}
+		const third = w >= maxW / 3 && h >= maxH / 3;
+		const large = maxW < rect.w - 1 || maxH < rect.h - 1;
+		return { rect, shown: third, whole: large ? third : w >= maxW - 1 && h >= maxH - 1 };
+	};
+	const first = await view();
+	if (!scroll || first.whole) return first;
+	this.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+	return { ...first, scrolled: true };
+}`
+
+type targetView struct {
+	Rect     media.Rect `json:"rect"`
+	Shown    bool       `json:"shown"`
+	Scrolled bool       `json:"scrolled"`
+}
+
+func (s *Session) targetView(ctx context.Context, el *Element, scroll bool) (targetView, error) {
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	yes := true
+	var v targetView
+	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
+		ObjectID:            el.ObjectID,
+		FunctionDeclaration: jsTargetView,
+		Arguments:           []*cdpruntime.CallArgument{{Value: mustJSON(scroll)}},
+		AwaitPromise:        &yes,
+		ReturnByValue:       &yes,
+	})
+	if err == nil && res.ExceptionDetails != nil {
+		err = errors.New(exceptionText(res.ExceptionDetails))
+	}
+	if err == nil {
+		err = json.Unmarshal(res.Result.Value, &v)
+	}
+	if err != nil {
+		return v, fmt.Errorf("measure the visible part of the element: %w", err)
+	}
+	return v, nil
 }
 
 func (s *Session) measure(el *Element, fn string) (media.Rect, error) {

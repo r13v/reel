@@ -105,54 +105,9 @@ func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Dif
 	if err != nil {
 		return err
 	}
-	rootCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--show-toplevel")
-	rootOut, err := rootCmd.CombinedOutput()
+	lines, err := readDiff(ctx, repoDir, diff)
 	if err != nil {
-		return fmt.Errorf("resolve git repository root from %s: %w (%s)", repoDir, err, strings.TrimSpace(string(rootOut)))
-	}
-	repoRoot := strings.TrimSpace(string(rootOut))
-
-	for _, ref := range []string{diff.Base, diff.Head} {
-		cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "rev-parse", "--verify", ref+"^{commit}")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("invalid git commit ref %q: %w (%s)", ref, err, strings.TrimSpace(string(out)))
-		}
-	}
-
-	baseExists := gitBlobExists(ctx, repoRoot, diff.Base, diff.Path)
-	headExists := gitBlobExists(ctx, repoRoot, diff.Head, diff.Path)
-	if !baseExists && !headExists {
-		return fmt.Errorf("git path %q not found in either %s or %s", diff.Path, diff.Base, diff.Head)
-	}
-
-	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "diff", "--no-color", "--unified=4", diff.Base, diff.Head, "--", diff.Path)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("git diff %s..%s -- %s failed: %w (%s)", diff.Base, diff.Head, diff.Path, err, strings.TrimSpace(string(out)))
-	}
-
-	var lines []diffLine
-	for _, raw := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		if strings.HasPrefix(raw, "diff --git") || strings.HasPrefix(raw, "index ") ||
-			strings.HasPrefix(raw, "--- ") || strings.HasPrefix(raw, "+++ ") {
-			continue
-		}
-		kind := "ctx"
-		switch {
-		case strings.HasPrefix(raw, "@@"):
-			kind = "hunk"
-		case strings.HasPrefix(raw, "+"):
-			kind = "add"
-		case strings.HasPrefix(raw, "-"):
-			kind = "del"
-		}
-		lines = append(lines, diffLine{Kind: kind, Text: raw})
-		if len(lines) >= 34 {
-			break
-		}
-	}
-	if len(lines) == 0 {
-		lines = []diffLine{{Kind: "ctx", Text: "(no differences between " + diff.Base + " and " + diff.Head + ")"}}
+		return err
 	}
 
 	title := diff.Title
@@ -171,7 +126,93 @@ func (s *Session) RenderDiff(ctx context.Context, repoDir string, diff scene.Dif
 	}); err != nil {
 		return fmt.Errorf("render diff HTML: %w", err)
 	}
-	return s.renderHTML(ctx, buf.String(), outPath, false)
+	if err := s.setSlideHTML(ctx, buf.String(), false); err != nil {
+		return err
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	if _, err := run(callCtx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[any](jsCutDiff)); err != nil {
+		return fmt.Errorf("fit the diff to the slide: %w", err)
+	}
+	return s.saveSlide(ctx, outPath)
+}
+
+const jsCutDiff = `(() => {
+	const code = document.querySelector('.code'), lines = [...code.children];
+	const bottom = (el) => el.getBoundingClientRect().bottom;
+	const end = bottom(code) - parseFloat(getComputedStyle(code).paddingBottom);
+	if (bottom(lines.at(-1)) > end) {
+	  const more = document.createElement('div');
+	  more.className = 'line more';
+	  more.textContent = '…';
+	  code.append(more);
+	  const room = end - more.getBoundingClientRect().height;
+	  const cut = lines.filter((l) => bottom(l) > room);
+	  cut.forEach((l) => l.remove());
+	  more.textContent = '… ' + cut.length + ' more lines';
+	}
+})()`
+
+func CheckDiff(ctx context.Context, repoDir string, diff scene.Diff) error {
+	_, err := readDiff(ctx, repoDir, diff)
+	return err
+}
+
+func readDiff(ctx context.Context, repoDir string, diff scene.Diff) ([]diffLine, error) {
+	rootCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--show-toplevel")
+	rootOut, err := rootCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("resolve git repository root from %s: %w (%s)", repoDir, err, strings.TrimSpace(string(rootOut)))
+	}
+	repoRoot := strings.TrimSpace(string(rootOut))
+
+	for _, ref := range []string{diff.Base, diff.Head} {
+		cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "rev-parse", "--verify", ref+"^{commit}")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("invalid git commit ref %q: %w (%s)", ref, err, strings.TrimSpace(string(out)))
+		}
+	}
+
+	if !gitBlobExists(ctx, repoRoot, diff.Base, diff.Path) && !gitBlobExists(ctx, repoRoot, diff.Head, diff.Path) {
+		return nil, fmt.Errorf("git path %q not found in either %s or %s", diff.Path, diff.Base, diff.Head)
+	}
+
+	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "diff", "--no-color", "--unified=4", diff.Base, diff.Head, "--", diff.Path)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git diff %s..%s -- %s failed: %w (%s)", diff.Base, diff.Head, diff.Path, err, strings.TrimSpace(string(out)))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s has no differences between %s and %s", diff.Path, diff.Base, diff.Head)
+	}
+	return parseDiff(string(out)), nil
+}
+
+func parseDiff(out string) []diffLine {
+	var lines []diffLine
+	inHunk := false
+	for raw := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
+		kind := "ctx"
+		if strings.HasPrefix(raw, "diff --git") {
+			inHunk = false
+		}
+		switch {
+		case strings.HasPrefix(raw, "@@"):
+			kind = "hunk"
+			inHunk = true
+		case !inHunk:
+			if strings.HasPrefix(raw, "diff --git") || strings.HasPrefix(raw, "index ") ||
+				strings.HasPrefix(raw, "--- ") || strings.HasPrefix(raw, "+++ ") {
+				continue
+			}
+		case strings.HasPrefix(raw, "+"):
+			kind = "add"
+		case strings.HasPrefix(raw, "-"):
+			kind = "del"
+		}
+		lines = append(lines, diffLine{Kind: kind, Text: raw})
+	}
+	return lines
 }
 
 func gitBlobExists(ctx context.Context, repoRoot, ref, path string) bool {
@@ -353,10 +394,13 @@ func (s *Session) exitSlideMode(ctx context.Context) error {
 }
 
 func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, transparent bool) error {
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o750); err != nil {
-		return fmt.Errorf("create slide output dir: %w", err)
+	if err := s.setSlideHTML(ctx, htmlContent, transparent); err != nil {
+		return err
 	}
+	return s.saveSlide(ctx, outPath)
+}
 
+func (s *Session) setSlideHTML(ctx context.Context, htmlContent string, transparent bool) error {
 	if err := s.enterSlideMode(ctx); err != nil {
 		return err
 	}
@@ -388,7 +432,15 @@ func (s *Session) renderHTML(ctx context.Context, htmlContent, outPath string, t
 	}); err != nil {
 		return fmt.Errorf("set slide HTML: %w", err)
 	}
+	return nil
+}
 
+func (s *Session) saveSlide(ctx context.Context, outPath string) error {
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o750); err != nil {
+		return fmt.Errorf("create slide output dir: %w", err)
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
 	shot, err := call(callCtx, page.CaptureScreenshot, page.CaptureScreenshotParams{
 		Format: page.CaptureScreenshotFormatPng,
 	})
@@ -469,6 +521,7 @@ h1 { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; }
   padding-top: 6px; padding-bottom: 6px;
 }
 .line.ctx { color: color-mix(in srgb, {{.Theme.Text}} 84%, {{.Theme.Background}}); }
+.line.more { color: {{.Theme.Accent}}; font-weight: 600; }
 </style></head><body>
   <header>
     <h1>{{.Title}}</h1>

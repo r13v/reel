@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,15 +71,38 @@ type Report struct {
 	Warnings     []string        `json:"warnings,omitempty"`
 }
 
+func Clean(reviewDir string) error {
+	beatsDir := filepath.Join(reviewDir, "beats")
+	entries, err := os.ReadDir(beatsDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("list old review frames: %w", err)
+	}
+	var stale []string
+	for _, e := range entries {
+		if ok, _ := filepath.Match("beat_*.png", e.Name()); ok {
+			stale = append(stale, filepath.Join(beatsDir, e.Name()))
+		}
+	}
+	for _, name := range []string{"report.md", "report.json", "sheet.png"} {
+		stale = append(stale, filepath.Join(reviewDir, name))
+	}
+	for _, p := range stale {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove old review: %w", err)
+		}
+	}
+	_ = os.Remove(beatsDir)
+	_ = os.Remove(reviewDir)
+	return nil
+}
+
 func Generate(ctx context.Context, videoPath string, tl render.Timeline, warnings []string, reviewDir string) (*Report, error) {
+	if err := Clean(reviewDir); err != nil {
+		return nil, err
+	}
 	beatsDir := filepath.Join(reviewDir, "beats")
 	if err := os.MkdirAll(beatsDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create review dir %s: %w", reviewDir, err)
-	}
-	if stale, err := filepath.Glob(filepath.Join(beatsDir, "beat_*.png")); err == nil {
-		for _, p := range stale {
-			_ = os.Remove(p)
-		}
 	}
 
 	probe, err := ff.Probe(videoPath)

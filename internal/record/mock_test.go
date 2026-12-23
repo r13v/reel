@@ -1,6 +1,7 @@
 package record
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,7 @@ func TestBadMockFileFailsBeforeChrome(t *testing.T) {
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := prepare(path, Options{OutDir: dir}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := prepare(context.Background(), path, Options{OutDir: dir}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", rule, err, want)
 		}
 	}

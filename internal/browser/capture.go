@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -364,58 +367,118 @@ func (s *Session) RecordScene(ctx context.Context, sc *scene.Scene, beatDuration
 	return results, nil
 }
 
-func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *media.BeatCapture) error {
-	measured := make(map[scene.Locator]media.Rect)
-	measure := func(loc scene.Locator) (*media.Rect, error) {
-		if r, ok := measured[loc]; ok {
-			cp := r
-			return &cp, nil
-		}
-		el, err := s.waitActionable(ctx, loc, actionChecks{})
-		if err != nil {
-			return nil, err
-		}
-		defer s.Release(el)
-		r, err := s.ScreenRect(el)
-		if err != nil {
-			return nil, err
-		}
-		measured[loc] = r
-		cp := r
-		return &cp, nil
-	}
+type rectTarget struct {
+	field string
+	loc   scene.Locator
+	dst   **media.Rect
+	el    *Element
+}
 
-	if beat.Camera != nil {
-		if beat.Camera.Zoom != nil {
-			r, err := measure(beat.Camera.Zoom.Locator)
-			if err != nil {
-				return fmt.Errorf("camera.zoom: %w", err)
-			}
-			dst.ZoomRect = r
+func beatRectTargets(beat scene.Beat, dst *media.BeatCapture) []rectTarget {
+	var targets []rectTarget
+	if cam := beat.Camera; cam != nil {
+		if cam.Zoom != nil {
+			targets = append(targets, rectTarget{field: "camera.zoom", loc: cam.Zoom.Locator, dst: &dst.ZoomRect})
 		}
-		if beat.Camera.Highlight != nil {
-			r, err := measure(*beat.Camera.Highlight)
-			if err != nil {
-				return fmt.Errorf("camera.highlight: %w", err)
-			}
-			dst.HighlightRect = r
+		if cam.Highlight != nil {
+			targets = append(targets, rectTarget{field: "camera.highlight", loc: *cam.Highlight, dst: &dst.HighlightRect})
 		}
-		if beat.Camera.Dim != nil {
-			r, err := measure(*beat.Camera.Dim)
-			if err != nil {
-				return fmt.Errorf("camera.dim: %w", err)
-			}
-			dst.DimRect = r
+		if cam.Dim != nil {
+			targets = append(targets, rectTarget{field: "camera.dim", loc: *cam.Dim, dst: &dst.DimRect})
 		}
 	}
 	if beat.Callout != nil && beat.Callout.Target != nil {
-		r, err := measure(*beat.Callout.Target)
-		if err != nil {
-			return fmt.Errorf("callout.target: %w", err)
+		targets = append(targets, rectTarget{field: "callout.target", loc: *beat.Callout.Target, dst: &dst.CalloutRect})
+	}
+	return targets
+}
+
+func (s *Session) captureBeatRects(ctx context.Context, beat scene.Beat, dst *media.BeatCapture) error {
+	targets := beatRectTargets(beat, dst)
+	if len(targets) == 0 {
+		return nil
+	}
+	defer s.releaseTargets(targets)
+	if err := s.resolveTargets(ctx, targets); err != nil {
+		return err
+	}
+	if _, err := s.RefreshRect(targets[0].el); err != nil {
+		return fmt.Errorf("%s: %w", targets[0].field, err)
+	}
+	several := slices.ContainsFunc(targets, func(t rectTarget) bool { return !reflect.DeepEqual(t.loc, targets[0].loc) })
+	if several {
+		if err := s.scrollToTargets(ctx, targets); err != nil {
+			return err
 		}
-		dst.CalloutRect = r
+	}
+	if err := s.resolveTargets(ctx, targets); err != nil {
+		return err
+	}
+	for _, t := range targets {
+		v, err := s.targetView(ctx, t.el, false)
+		if err != nil {
+			return fmt.Errorf("%s: %w", t.field, err)
+		}
+		if several && !v.Shown {
+			return fmt.Errorf("%s: %s is off screen when the other camera and callout targets of the beat are in view; "+
+				"targets of one beat must fit on one screen, so split them into separate beats", t.field, formatLocator(t.loc))
+		}
+		*t.dst = &v.Rect
 	}
 	return nil
+}
+
+func (s *Session) releaseTargets(targets []rectTarget) {
+	for i := range targets {
+		s.Release(targets[i].el)
+		targets[i].el = nil
+	}
+}
+
+func (s *Session) resolveTargets(ctx context.Context, targets []rectTarget) error {
+	s.releaseTargets(targets)
+	for i := range targets {
+		el, err := s.waitActionable(ctx, targets[i].loc, actionChecks{})
+		if err != nil {
+			return fmt.Errorf("%s: %w", targets[i].field, err)
+		}
+		targets[i].el = el
+	}
+	return nil
+}
+
+func (s *Session) scrollToTargets(ctx context.Context, targets []rectTarget) error {
+	scrollEach := func() (top, bottom float64, scrolled bool, err error) {
+		top, bottom = math.Inf(1), math.Inf(-1)
+		for _, t := range targets {
+			v, err := s.targetView(ctx, t.el, true)
+			if err != nil {
+				return 0, 0, false, fmt.Errorf("%s: %w", t.field, err)
+			}
+			scrolled = scrolled || v.Scrolled
+		}
+		for _, t := range targets {
+			v, err := s.targetView(ctx, t.el, false)
+			if err != nil {
+				return 0, 0, false, fmt.Errorf("%s: %w", t.field, err)
+			}
+			top, bottom = min(top, v.Rect.Y), max(bottom, v.Rect.Y+v.Rect.H)
+		}
+		return top, bottom, scrolled, nil
+	}
+	top, bottom, scrolled, err := scrollEach()
+	if err != nil || !scrolled {
+		return err
+	}
+	callCtx, cancel := s.bindContext(ctx)
+	defer cancel()
+	if _, err := run(callCtx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[any](fmt.Sprintf(
+		`scrollBy({ top: %f / visualViewport.scale - visualViewport.height / 2, behavior: 'instant' })`, (top+bottom)/2,
+	))); err != nil {
+		return fmt.Errorf("center the camera and callout targets: %w", err)
+	}
+	_, _, _, err = scrollEach()
+	return err
 }
 
 func (s *Session) PreviewScene(ctx context.Context, sc *scene.Scene, onBeat func(idx int, beat scene.Beat)) error {

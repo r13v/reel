@@ -13,7 +13,7 @@ Run `reel` for the command list and `reel config` for the config flags.
   - `video.mp4` — 1920×1080 (or the device size, see "Device and Touch"), 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
   - `video.srt` and `video.vtt` — separate subtitle tracks (not burned in), in short cues of at most two lines (42 characters, fewer for a portrait video) that break at sentence and clause ends
   - `transcript.md` — chaptered transcript with timestamps
-  - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`
+  - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`. `reel record` deletes the old ones first, so with `--no-review` there is no report
 
 ## Scene YAML Schema
 
@@ -263,12 +263,14 @@ Each action item must set **exactly one** operation:
   - `zoom: {<inline Locator>, scale: 1.6}` (smooth ease-in/hold/ease-out zoom; `scale > 1.0`)
   - `highlight: <Locator>` (focus outline around element using `theme.accent`)
   - `dim: <Locator>` (dims page around element)
+- The `camera` and `callout` targets of one beat must fit on one screen. `reel` scrolls to show all of them, and the beat fails when it cannot. Put distant targets in separate beats. Each target must show at least a third of what fits on the screen or in its scroll container.
 - `callout` (browser beats only):
   - `{text: "...", target: <Locator>, position: top|bottom|left|right|top-left|top-right|bottom-left|bottom-right}`
 - `card` (standalone full-frame slide; cannot combine with `do`/`camera`/`callout`/`diff`):
   - `{kind: title|section|end, title: "...", subtitle: "..."}`
 - `diff` (standalone git diff slide; cannot combine with `do`/`camera`/`callout`/`card`):
   - `{path: "internal/app.go", base: "HEAD~1", head: "HEAD", title: "Optional heading"}`
+  - A path without differences fails the scene before Chrome starts. A diff that is longer than the slide ends with `… N more lines`; to show a specific part, use a narrower commit range.
 - Silent beats (no `say` and no `do`) must set `duration` (e.g., `duration: 2s`).
 
 ## TTS Providers & Environment
