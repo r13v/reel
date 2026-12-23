@@ -33,6 +33,8 @@ archives:
     formats: &formats [tar.gz]
     files: &files
       - README.md
+      - LICENSE
+      - THIRD_PARTY_LICENSES
       - internal/scene/devices.LICENSE
       - internal/scene/devices.NOTICE
       - scripts/build-ff.sh
@@ -72,5 +74,7 @@ release:
     owner: r13v
     name: reel
   replace_existing_artifacts: true
+  footer: |
+    The binaries embed `ffmpeg` with `libx264` under GPL-3.0. Source code: [ffmpeg](https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz), [x264](https://code.videolan.org/videolan/x264/-/tree/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee), [build script](https://github.com/r13v/reel/blob/{{ .Tag }}/scripts/build-ff.sh). Licenses: [THIRD_PARTY_LICENSES](https://github.com/r13v/reel/blob/{{ .Tag }}/THIRD_PARTY_LICENSES).
   extra_files:
     - glob: scripts/install.sh
