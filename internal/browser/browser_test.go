@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"fmt"
 	"image/jpeg"
 	"image/png"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -453,6 +455,31 @@ func verifySlideAndOverlayRendering(ctx context.Context, t *testing.T, sess *Ses
 	}
 	assert1080pPNG(t, addedDiffPath)
 
+	if err := sess.RenderDiff(ctx, subDir, scene.Diff{Path: "long.txt", Base: "HEAD~1", Head: "HEAD"}, scene.DefaultTheme(), filepath.Join(t.TempDir(), "diff-long.png")); err != nil {
+		t.Fatalf("RenderDiff (long file) failed: %v", err)
+	}
+	type slideLines struct {
+		Shown int
+		More  string
+		Fits  bool
+	}
+	callCtx, cancelCall := sess.bindContext(ctx)
+	defer cancelCall()
+	got, err := run(callCtx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[slideLines](`(() => {
+		const more = document.querySelector('.more'), code = document.querySelector('.code');
+		return {
+			Shown: document.querySelectorAll('.line:not(.more)').length,
+			More: more.textContent,
+			Fits: more.getBoundingClientRect().bottom <= code.getBoundingClientRect().bottom,
+		};
+	})()`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("… %d more lines", 62-got.Shown); got.Shown < 10 || got.More != want || !got.Fits {
+		t.Fatalf("long diff slide: %+v, want note %q inside the code box", got, want)
+	}
+
 	overlayPath := filepath.Join(t.TempDir(), "overlay.png")
 	if err := sess.RenderCameraOverlay(ctx, nil, &media.Rect{X: 400, Y: 400, W: 200, H: 60}, scene.DefaultTheme(), overlayPath); err != nil {
 		t.Fatalf("RenderCameraOverlay failed: %v", err)
@@ -489,6 +516,19 @@ func assert1080pPNG(t *testing.T, path string) {
 	}
 }
 
+func TestReadDiff(t *testing.T) {
+	dir := initTempGitRepo(t)
+	if err := CheckDiff(context.Background(), dir, scene.Diff{Path: "hello.go", Base: "HEAD", Head: "HEAD"}); err == nil || !strings.Contains(err.Error(), "hello.go has no differences between HEAD and HEAD") {
+		t.Fatalf("empty diff: got %v", err)
+	}
+
+	got := parseDiff("diff --git a/q.sql b/q.sql\nindex 1..2 100644\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ counter\n select 1\ndiff --git a/r b/r\n--- a/r\n+++ b/r\n@@ -1 +1 @@\n-x\n")
+	want := []diffLine{{"hunk", "@@ -1,2 +1,2 @@"}, {"del", "--- old comment"}, {"add", "+++ counter"}, {"ctx", " select 1"}, {"hunk", "@@ -1 +1 @@"}, {"del", "-x"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("parseDiff: got %q, want %q", got, want)
+	}
+}
+
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -517,7 +557,10 @@ func initTempGitRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "added.go"), []byte("package main\n\nfunc added() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit("add", "hello.go", "added.go")
+	if err := os.WriteFile(filepath.Join(dir, "long.txt"), []byte(strings.Repeat("line\n", 60)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "hello.go", "added.go", "long.txt")
 	runGit("commit", "-m", "update")
 	return dir
 }

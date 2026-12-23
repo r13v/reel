@@ -46,7 +46,7 @@ type run struct {
 	warnings      []string
 }
 
-func prepare(scenePath string, opts Options) (*run, error) {
+func prepare(ctx context.Context, scenePath string, opts Options) (*run, error) {
 	failDir := filepath.Join(opts.OutDir, "fail")
 	if err := os.RemoveAll(failDir); err != nil {
 		return nil, fmt.Errorf("remove old fail report: %w", err)
@@ -65,6 +65,9 @@ func prepare(scenePath string, opts Options) (*run, error) {
 		return nil, err
 	}
 	if err := checkMockFiles(sc); err != nil {
+		return nil, err
+	}
+	if err := checkDiffs(ctx, sc); err != nil {
 		return nil, err
 	}
 	auth, err := sceneAuth(sc)
@@ -94,6 +97,18 @@ func prepare(scenePath string, opts Options) (*run, error) {
 		auth:          auth,
 		failDir:       failDir,
 	}, nil
+}
+
+func checkDiffs(ctx context.Context, sc *scene.Scene) error {
+	for i, b := range sc.Beats {
+		if b.Diff == nil {
+			continue
+		}
+		if err := browser.CheckDiff(ctx, sc.Dir, *b.Diff); err != nil {
+			return fmt.Errorf("beat[%d] diff: %w", i, err)
+		}
+	}
+	return nil
 }
 
 func (r *run) logf(format string, args ...any) {
@@ -133,7 +148,7 @@ func (r *run) failWithReport(sess *browser.Session, err error) error {
 }
 
 func Preview(ctx context.Context, scenePath string, opts Options) error {
-	r, err := prepare(scenePath, opts)
+	r, err := prepare(ctx, scenePath, opts)
 	if err != nil {
 		return err
 	}
@@ -154,7 +169,11 @@ func Preview(ctx context.Context, scenePath string, opts Options) error {
 }
 
 func Record(ctx context.Context, scenePath string, opts Options) (*Result, error) {
-	r, err := prepare(scenePath, opts)
+	reviewDir := filepath.Join(opts.OutDir, "review")
+	if err := review.Clean(reviewDir); err != nil {
+		return nil, err
+	}
+	r, err := prepare(ctx, scenePath, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +216,6 @@ func Record(ctx context.Context, scenePath string, opts Options) (*Result, error
 		return &Result{Render: renderRes}, nil
 	}
 
-	reviewDir := filepath.Join(opts.OutDir, "review")
 	r.logf("[review] analyzing %s...\n", renderRes.VideoPath)
 	rep, err := review.Generate(ctx, renderRes.VideoPath, renderRes.Timeline, r.warnings, reviewDir)
 	if err != nil {
