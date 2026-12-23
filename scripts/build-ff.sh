@@ -3,9 +3,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Also update the source links in README.md, THIRD_PARTY_LICENSES, and .goreleaser.yaml.
+FFMPEG=ffmpeg-8.0
+FFMPEG_SHA256=b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b8e
+X264_COMMIT=0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee
+
 case "$(uname -s)" in
-  Darwin) OS=darwin ;;
-  Linux)  OS=linux ;;
+  Darwin) OS=darwin; SHA256=(shasum -a 256) ;;
+  Linux)  OS=linux;  SHA256=(sha256sum) ;;
   *) echo "unsupported OS: $(uname -s)" >&2; exit 1 ;;
 esac
 
@@ -29,23 +34,23 @@ mkdir -p "$P" "$(dirname "$OUT")"
 cd "$B"
 
 if [ ! -d x264 ]; then
-  git clone -q --depth 1 https://code.videolan.org/videolan/x264.git
+  git init -q x264
 fi
+git -C x264 fetch -q --depth 1 https://code.videolan.org/videolan/x264.git "$X264_COMMIT"
+git -C x264 checkout -q --detach "$X264_COMMIT"
 
-if [ ! -d ffmpeg-8.0 ]; then
-  curl -fsSL https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz | tar xJ
-fi
+curl -fsSL "https://ffmpeg.org/releases/$FFMPEG.tar.xz" -o "$FFMPEG.tar.xz"
+echo "$FFMPEG_SHA256  $FFMPEG.tar.xz" | "${SHA256[@]}" -c -
+tar xJf "$FFMPEG.tar.xz"
 
-if [ ! -f "$P/lib/libx264.a" ]; then
-  (
-    cd x264
-    ./configure --prefix="$P" --enable-static --disable-cli --disable-opencl --enable-pic >/dev/null
-    make -j"$JOBS" >/dev/null
-    make install >/dev/null
-  )
-fi
+(
+  cd x264
+  ./configure --prefix="$P" --enable-static --disable-cli --disable-opencl --enable-pic >/dev/null
+  make -j"$JOBS" >/dev/null
+  make install >/dev/null
+)
 
-cd ffmpeg-8.0
+cd "$FFMPEG"
 F="scale,fps,zoompan,overlay,format,color,anullsrc,amix,apad,atrim,aformat,aresample,adelay,loudnorm,freezedetect,silencedetect,tile,setsar,setparams,drawbox,fade,select,null,anull,trim,setpts,asetpts,split,asplit,crop,pad,concat,volume"
 ENCODERS="libx264,aac,png,mjpeg,pcm_s16le,mov_text,wrapped_avframe"
 EXTRA_FLAGS=()

@@ -6,7 +6,7 @@ Your coding agent writes the scene. `reel` drives real Chrome, synthesizes voice
 
 [![Release](https://github.com/r13v/reel/actions/workflows/release.yml/badge.svg)](https://github.com/r13v/reel/actions/workflows/release.yml)
 [![Latest Release](https://img.shields.io/github/v/release/r13v/reel)](https://github.com/r13v/reel/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](#license)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 
 **[Website & Live Demo](https://r13v.github.io/reel/)** · **[Agent Setup Guide](https://raw.githubusercontent.com/r13v/reel/main/references/setup.md)** · **[Releases](https://github.com/r13v/reel/releases/latest)**
 
@@ -181,4 +181,4 @@ In a git worktree, run `mise run ff-from-main` to copy the `ffmpeg` binaries fro
 
 ## License
 
-GPL-3.0 (required because the embedded `ffmpeg` binary links static GPL `libx264`). `scripts/build-ff.sh` builds `ffmpeg` and `x264` from upstream sources, which are provided alongside releases.
+The code of `reel` is under the [MIT License](LICENSE). The release binary embeds `ffmpeg` with `libx264`, which is under GPL-3.0. Its source code: [ffmpeg](https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz), [x264](https://code.videolan.org/videolan/x264/-/tree/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee), and [the build script](scripts/build-ff.sh). [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) has the licenses of all bundled software.
