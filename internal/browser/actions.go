@@ -188,12 +188,13 @@ func (s *Session) runType(ctx context.Context, t scene.TypeAction) error {
 		delay = t.Delay.Duration
 	}
 	for _, r := range t.Text {
+		start := time.Now()
 		if _, err := call(callCtx, input.InsertText, input.InsertTextParams{
 			Text: string(r),
 		}); err != nil {
 			return fmt.Errorf("insert text: %w", err)
 		}
-		if err := sleepCtx(ctx, delay); err != nil {
+		if err := sleepCtx(ctx, time.Until(start.Add(delay))); err != nil {
 			return err
 		}
 	}

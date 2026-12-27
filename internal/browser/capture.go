@@ -1,8 +1,9 @@
 package browser
 
 import (
-	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"iter"
@@ -22,6 +23,11 @@ import (
 	"github.com/r13v/reel/internal/scene"
 )
 
+type capturedFrame struct {
+	media.Frame
+	sum [sha256.Size]byte
+}
+
 type screencastRecorder struct {
 	sess                     *Session
 	framesDir                string
@@ -35,8 +41,7 @@ type screencastRecorder struct {
 	minFrameEpoch            float64
 	beatSkipped              time.Duration
 	frameSeq                 int
-	lastFrameBeat            int
-	lastFrameData            []byte
+	frames                   [][]capturedFrame
 	stopped                  bool
 	scaledFrames, fullFrames int
 	cancelEvs                context.CancelFunc
@@ -48,6 +53,7 @@ func startScreencastRecorder(ctx context.Context, sess *Session, framesDir strin
 		sess:       sess,
 		framesDir:  framesDir,
 		results:    results,
+		frames:     make([][]capturedFrame, len(results)),
 		activeBeat: -1,
 	}
 	if err := rec.attach(ctx); err != nil {
@@ -127,6 +133,10 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		}(f.SessionID)
 
 		metaTS := f.Metadata.Timestamp.Float64()
+		if metaTS <= 0 {
+			r.recordWriteErr(errors.New("screencast frame has no timestamp"))
+			continue
+		}
 		fw, fh, err := decodeFrameSize(f.Data)
 		if err != nil {
 			r.recordWriteErr(err)
@@ -144,28 +154,14 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 			r.mu.Unlock()
 			continue
 		}
-		if metaTS > 0 && metaTS < r.minFrameEpoch {
+		if metaTS < r.minFrameEpoch {
 			r.mu.Unlock()
 			continue
 		}
 		bi := r.activeBeat
-		if r.lastFrameBeat == bi && bytes.Equal(r.lastFrameData, f.Data) {
-			r.mu.Unlock()
-			continue
-		}
-		rel := max(time.Since(r.beatStartWall)-r.beatSkipped, 0)
-		ts := rel.Seconds()
-		if n := len(r.results[bi].Frames); n > 0 && ts <= r.results[bi].Frames[n-1].Timestamp {
-			ts = r.results[bi].Frames[n-1].Timestamp + 0.001
-		}
-		r.frameSeq++
-		filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
-		r.lastFrameBeat = bi
-		r.lastFrameData = f.Data
-		r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
-			Path:      filePath,
-			Timestamp: ts,
-		})
+		painted := time.Unix(0, int64(metaTS*1e9))
+		rel := max(painted.Sub(r.beatStartWall)-r.beatSkipped, 0)
+		filePath := r.addFrame(bi, rel, f.Data)
 		r.writeWG.Add(1)
 		r.mu.Unlock()
 
@@ -175,6 +171,26 @@ func (r *screencastRecorder) eventLoop(tabCtx context.Context, evs iter.Seq2[pag
 		}
 		r.writeWG.Done()
 	}
+}
+
+func (r *screencastRecorder) addFrame(bi int, at time.Duration, data []byte) string {
+	r.frameSeq++
+	path := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
+	r.frames[bi] = append(r.frames[bi], capturedFrame{
+		Frame: media.Frame{Path: path, Timestamp: at.Seconds()},
+		sum:   sha256.Sum256(data),
+	})
+	return path
+}
+
+func paintOrder(frames []capturedFrame) []media.Frame {
+	slices.SortStableFunc(frames, func(a, b capturedFrame) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
+	frames = slices.CompactFunc(frames, func(a, b capturedFrame) bool { return a.sum == b.sum })
+	out := make([]media.Frame, len(frames))
+	for i, f := range frames {
+		out[i] = f.Frame
+	}
+	return out
 }
 
 func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error {
@@ -200,22 +216,7 @@ func (r *screencastRecorder) captureAnchorFrame(bi int, rel time.Duration) error
 		return err
 	}
 	r.mu.Lock()
-	if r.lastFrameBeat == bi && bytes.Equal(r.lastFrameData, shot.Data) {
-		r.mu.Unlock()
-		return nil
-	}
-	ts := rel.Seconds()
-	if n := len(r.results[bi].Frames); n > 0 && ts <= r.results[bi].Frames[n-1].Timestamp {
-		ts = r.results[bi].Frames[n-1].Timestamp + 0.001
-	}
-	r.frameSeq++
-	filePath := filepath.Join(r.framesDir, fmt.Sprintf("b%03d-%06d.jpg", bi, r.frameSeq))
-	r.lastFrameBeat = bi
-	r.lastFrameData = shot.Data
-	r.results[bi].Frames = append(r.results[bi].Frames, media.Frame{
-		Path:      filePath,
-		Timestamp: ts,
-	})
+	filePath := r.addFrame(bi, rel, shot.Data)
 	r.mu.Unlock()
 	return os.WriteFile(filePath, shot.Data, 0o600)
 }
@@ -237,6 +238,9 @@ func (r *screencastRecorder) stop() error {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for i, frames := range r.frames {
+		r.results[i].Frames = paintOrder(frames)
+	}
 	if r.writeErr == nil && r.fullFrames == 0 && r.scaledFrames > 0 {
 		return fmt.Errorf("all %d screencast frames are scaled down by Chrome", r.scaledFrames)
 	}

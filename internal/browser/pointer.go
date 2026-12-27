@@ -47,6 +47,7 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 	if steps < 4 {
 		steps = 4
 	}
+	start := time.Now()
 	for i := 1; i <= steps; i++ {
 		u := float64(i) / float64(steps)
 		e := 0.5 - math.Cos(u*math.Pi)/2
@@ -65,7 +66,7 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 				return err
 			}
 		}
-		if err := sleepCtx(ctx, stepInterval); err != nil {
+		if err := sleepCtx(ctx, time.Until(start.Add(time.Duration(i)*stepInterval))); err != nil {
 			return err
 		}
 	}
