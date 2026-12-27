@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
@@ -240,7 +241,8 @@ func TestCardCoversVideo(t *testing.T) {
 	}
 }
 
-func TestScaledFrame(t *testing.T) {
+func TestScreencastFrames(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
 	frame := func(w, h int, devW, devH float64, tint uint8) page.EventScreencastFrame {
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		img.Pix[0] = tint
@@ -248,14 +250,14 @@ func TestScaledFrame(t *testing.T) {
 		if err := jpeg.Encode(&b, img, nil); err != nil {
 			t.Fatal(err)
 		}
-		return page.EventScreencastFrame{Data: b.Bytes(), Metadata: &page.ScreencastFrameMetadata{DeviceWidth: devW, DeviceHeight: devH}}
+		return page.EventScreencastFrame{Data: b.Bytes(), Metadata: &page.ScreencastFrameMetadata{DeviceWidth: devW, DeviceHeight: devH, Timestamp: cdp.TimeSinceEpoch(start.Unix())}}
 	}
-	record := func(frames ...page.EventScreencastFrame) *screencastRecorder {
+	record := func(frames ...page.EventScreencastFrame) (*screencastRecorder, []media.Frame) {
 		r := &screencastRecorder{
 			sess:          &Session{screen: newScreen(scene.Viewport{Width: 320, Height: 640, DeviceScaleFactor: 1}, 1)},
 			framesDir:     t.TempDir(),
-			results:       make([]media.BeatCapture, 1),
-			lastFrameBeat: -1,
+			frames:        make([][]capturedFrame, 1),
+			beatStartWall: start,
 			evDone:        make(chan struct{}),
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -268,20 +270,36 @@ func TestScaledFrame(t *testing.T) {
 			}
 		})
 		r.writeWG.Wait()
-		return r
+		return r, paintOrder(r.frames[0])
 	}
 
 	full1, full2, scaled := frame(500, 640, 500, 640, 0), frame(500, 640, 500, 640, 255), frame(320, 410, 500, 640, 0)
-	r := record(full1, scaled, full2)
-	if n := len(r.results[0].Frames); n != 2 || r.scaledFrames != 1 {
+	r, got := record(full1, scaled, full2)
+	if n := len(got); n != 2 || r.scaledFrames != 1 {
 		t.Fatalf("a scaled frame between full ones: %d frames, %d scaled, want 2 frames, 1 scaled", n, r.scaledFrames)
 	}
-	r = record(full1, full1)
-	if n := len(r.results[0].Frames); n != 1 {
+	_, got = record(full1, full1)
+	if n := len(got); n != 1 {
 		t.Fatalf("consecutive identical frames: %d frames, want 1", n)
 	}
-	r = record(frame(320, 410, 320, 410, 0))
-	if n := len(r.results[0].Frames); n != 1 || r.scaledFrames != 0 {
+	r, got = record(frame(320, 410, 320, 410, 0))
+	if n := len(got); n != 1 || r.scaledFrames != 0 {
 		t.Fatalf("a small frame of its metadata size: %d frames, %d scaled, want 1 frame, 0 scaled", n, r.scaledFrames)
+	}
+
+	at := func(f page.EventScreencastFrame, d time.Duration) page.EventScreencastFrame {
+		meta := *f.Metadata
+		meta.Timestamp += cdp.TimeSinceEpoch(d.Seconds())
+		f.Metadata = &meta
+		return f
+	}
+	_, got = record(at(full1, 100*time.Millisecond), at(full1, 350*time.Millisecond), at(full2, 200*time.Millisecond))
+	if len(got) != 3 {
+		t.Fatalf("frames that arrive out of order: %+v, want 3 frames", got)
+	}
+	for i, want := range []float64{0.1, 0.2, 0.35} {
+		if math.Abs(got[i].Timestamp-want) > 1e-5 {
+			t.Fatalf("frames that arrive out of order: %+v, want them at 0.1s, 0.2s, 0.35s", got)
+		}
 	}
 }
