@@ -10,6 +10,9 @@
       width: 28px; height: 28px; transform: translate(-100px,-100px);
       will-change: transform; filter: drop-shadow(0 1px 2px rgba(0,0,0,.38));
     }
+    #__cur svg { display: block; overflow: visible; transform-origin: 5px 3px; }
+    #__cur g { display: none; }
+    #__cur[data-shape="arrow"] .__cur-arrow, #__cur[data-shape="hand"] .__cur-hand, #__cur[data-shape="text"] .__cur-text { display: inline; }
     #__cur.touch {
       width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; filter: none;
       background: rgba(23,23,23,.28); box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 2px 8px rgba(0,0,0,.3);
@@ -59,13 +62,35 @@
   svg.setAttribute('viewBox', '0 0 28 28');
   svg.setAttribute('width', '28');
   svg.setAttribute('height', '28');
-  const arrow = document.createElementNS(NS, 'path');
-  arrow.setAttribute('d', 'M5 3l0 19 5-4.6 3.3 7.4 3.2-1.4-3.3-7.3 6.8-.4z');
-  arrow.setAttribute('fill', '#111');
-  arrow.setAttribute('stroke', '#fff');
-  arrow.setAttribute('stroke-width', '1.6');
-  arrow.setAttribute('stroke-linejoin', 'round');
-  svg.appendChild(arrow);
+  // Each shape has its hotspot at (5, 3).
+  const solid = { fill: '#111', stroke: '#fff', 'stroke-width': 1.6 };
+  const beam = 'M1.5-6.5Q5-6.5 5-4V10Q5 12.5 1.5 12.5M8.5-6.5Q5-6.5 5-4M5 10Q5 12.5 8.5 12.5';
+  const shapes = {
+    arrow: [{ d: 'M5 3l0 19 5-4.6 3.3 7.4 3.2-1.4-3.3-7.3 6.8-.4z', ...solid }],
+    hand: [{ d: 'M3 5a2 2 0 0 1 4 0v6.2a1.9 1.9 0 0 1 3.5.7 1.9 1.9 0 0 1 3.4.8 1.8 1.8 0 0 1 3.1 1.3v4.6a6.4 6.4 0 0 1-6.4 6.4h-1.8a6.4 6.4 0 0 1-5.3-2.8l-4.6-6.9a1.75 1.75 0 0 1 2.7-2.2l1.4 1.5z', ...solid }],
+    text: [
+      { d: beam, fill: 'none', stroke: '#fff', 'stroke-width': 4 },
+      { d: beam, fill: 'none', stroke: '#111', 'stroke-width': 1.6 },
+    ],
+  };
+  for (const [name, paths] of Object.entries(shapes)) {
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', '__cur-' + name);
+    for (const attrs of paths) {
+      const p = document.createElementNS(NS, 'path');
+      for (const [k, v] of Object.entries({ 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...attrs })) p.setAttribute(k, v);
+      g.appendChild(p);
+    }
+    svg.appendChild(g);
+  }
+  cur.dataset.shape = 'arrow';
+  const shapeAt = (e) => {
+    const el = e.composedPath()[0];
+    if (!(el instanceof Element)) return 'arrow';
+    // After url() images, the last item of the value is a keyword.
+    const keyword = getComputedStyle(el).cursor.split(',').pop().trim();
+    return { pointer: 'hand', text: 'text' }[keyword] || 'arrow';
+  };
   if (!touch) cur.appendChild(svg);
 
   const ring = document.createElement('div');
@@ -154,8 +179,14 @@
     window.addEventListener('touchend', up, true);
     window.addEventListener('touchcancel', up, true);
   } else {
-    window.addEventListener('mousemove', (e) => place(e.clientX, e.clientY), true);
-    window.addEventListener('mousedown', (e) => pulse(e.clientX, e.clientY), true);
+    window.addEventListener('mousemove', (e) => {
+      place(e.clientX, e.clientY);
+      cur.dataset.shape = shapeAt(e);
+    }, true);
+    window.addEventListener('mousedown', (e) => {
+      pulse(e.clientX, e.clientY);
+      svg.animate([{ transform: 'scale(1)' }, { transform: 'scale(.86)' }, { transform: 'scale(1)' }], 200);
+    }, true);
   }
 
   new MutationObserver(() => { mount(); applyHide(); }).observe(document, { childList: true, subtree: true });
