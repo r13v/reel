@@ -347,7 +347,7 @@ func (s *Session) waitDocumentComplete(ctx context.Context) error {
 func (s *Session) verifyOverlay() error {
 	ok, err := run(s.ctx, cdpTimeout, "Runtime.evaluate", chromedp.Evaluate[bool](`(() => {
 		if (window.__demoApplyHide) window.__demoApplyHide();
-		const cur = document.getElementById('__cur');
+		const cur = window.__demoOverlay && window.__demoOverlay.getElementById('__cur');
 		return window.__demoCursor === true && !!cur && getComputedStyle(cur).position === 'fixed';
 	})()`))
 	if err != nil {
