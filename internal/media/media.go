@@ -18,12 +18,20 @@ type Frame struct {
 	Timestamp float64
 }
 
+type ActionMark struct {
+	Kind   string
+	Target string
+	Input  time.Duration
+	End    time.Duration
+}
+
 type BeatCapture struct {
 	Index          int
 	IsSlide        bool
 	TargetDuration time.Duration
 	ActualDuration time.Duration
 	ActionsDoneAt  time.Duration
+	Actions        []ActionMark
 	Frames         []Frame
 	ZoomRect       *Rect
 	HighlightRect  *Rect

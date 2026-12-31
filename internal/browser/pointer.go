@@ -74,6 +74,9 @@ func (s *Session) MoveTo(ctx context.Context, tx, ty float64, dur time.Duration)
 }
 
 func (s *Session) touch(ctx context.Context, typ input.DispatchTouchEventType) error {
+	if typ == input.DispatchTouchEventTypeTouchStart {
+		s.markInput()
+	}
 	points := []*input.TouchPoint{}
 	if typ != input.DispatchTouchEventTypeTouchEnd {
 		x, y := s.screen.inputPoint(s.x, s.y)
@@ -104,6 +107,9 @@ func (s *Session) release(ctx context.Context) error {
 }
 
 func (s *Session) mouse(ctx context.Context, p input.DispatchMouseEventParams) error {
+	if p.Type == input.DispatchMouseEventTypeMousePressed {
+		s.markInput()
+	}
 	p.X, p.Y = s.screen.inputPoint(s.x, s.y)
 	if _, err := call(ctx, input.DispatchMouseEvent, p); err != nil {
 		return fmt.Errorf("dispatch %s: %w", p.Type, err)
@@ -168,6 +174,7 @@ func (s *Session) hover(ctx context.Context, p scene.PointerAction) error {
 		return err
 	}
 	s.Release(el)
+	s.markInput()
 	return nil
 }
 
@@ -193,6 +200,7 @@ func (s *Session) runWheel(ctx context.Context, w scene.WheelAction) error {
 	defer cancel()
 	steps := min(max(int(math.Ceil(max(math.Abs(w.DX), math.Abs(w.DY))/20)), 1), 60)
 	x, y := s.screen.inputPoint(s.x, s.y)
+	s.markInput()
 	for range steps {
 		if _, err := call(callCtx, dispatchWheel, wheelParams{
 			Type: input.DispatchMouseEventTypeMouseWheel, X: x, Y: y,

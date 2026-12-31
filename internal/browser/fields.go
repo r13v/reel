@@ -125,6 +125,7 @@ func (s *Session) runFill(ctx context.Context, f scene.FillAction) error {
 		return fmt.Errorf("fill %s: %w", formatLocator(f.Into), err)
 	}
 	if !out.Text {
+		s.markInput()
 		return sleepCtx(ctx, 180*time.Millisecond)
 	}
 	if err := s.click(ctx, scene.PointerAction{Locator: f.Into}, 1, false); err != nil {

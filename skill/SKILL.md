@@ -13,7 +13,7 @@ Run `reel` for the command list and `reel config` for the config flags.
   - `video.mp4` — 1920×1080 (or the device size, see "Device and Touch"), 60fps, H.264 + AAC, BT.709, SAR 1:1, MP4 chapters
   - `video.srt` and `video.vtt` — separate subtitle tracks (not burned in), in short cues of at most two lines (42 characters, fewer for a portrait video) that break at sentence and clause ends
   - `transcript.md` — chaptered transcript with timestamps
-  - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`. `reel record` deletes the old ones first, so with `--no-review` there is no report
+  - `review/report.md`, `review/report.json`, `review/sheet.png`, `review/beats/`, `review/actions/`. `reel record` deletes the old ones first, so with `--no-review` there is no report
 
 ## Scene YAML Schema
 
@@ -306,6 +306,7 @@ For the voice names of each provider, read `reel skill references/voices.md`.
 7. **Always inspect `out/review/`**:
    - Check `out/review/report.md`: loudness near `-16 LUFS`, zero static segments `> 4s`, small beat drift.
    - Visually inspect `out/review/sheet.png` and `out/review/beats/` to confirm cursor, click ring, typing, key HUD, callouts, and framing look right.
+   - Inspect the strips in `out/review/actions/`, such as `beat_02_01_click.png`. Each strip shows one input or navigation action of `do` (not `wait`, `expect`, `js`, or the actions in `skip`): before the input, at the input, and 0.3s after the action or at the end of the beat, whichever is first. The last number counts the strips of the beat. Look for an input on the wrong element, an error that shows for a short time, and a result that is visible before its action. The "Actions" table of `report.md` gives the time and the target of each strip.
 
 8. **When a step fails, read `<out>/fail/report.md`**: `reel preview` and `reel record` write `screenshot.png` and `report.md` to `<out>/fail/` (`out/fail/` by default). The report gives the error, the page URL, and the recent console errors, uncaught exceptions, and failed HTTP responses. Each run deletes the old report first.
 

@@ -36,6 +36,16 @@ type BeatTiming struct {
 	Chapter         string        `json:"chapter,omitempty"`
 	Say             string        `json:"say,omitempty"`
 	IsSlide         bool          `json:"is_slide"`
+
+	Actions []ActionTiming `json:"actions,omitempty"`
+}
+
+type ActionTiming struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target,omitempty"`
+	Before int64  `json:"before_frame"`
+	Input  int64  `json:"input_frame"`
+	After  int64  `json:"after_frame"`
 }
 
 type ChapterSpan struct {
@@ -54,6 +64,29 @@ type Timeline struct {
 
 func frameDuration(frames int64, fps int) time.Duration {
 	return time.Duration(math.Round(float64(frames) * float64(time.Second) / float64(fps)))
+}
+
+const (
+	beforeInput = 100 * time.Millisecond
+	inputShown  = 50 * time.Millisecond
+	afterAction = 300 * time.Millisecond
+)
+
+func actionTimings(marks []media.ActionMark, first, frames int64, fps int) []ActionTiming {
+	frameAt := func(d time.Duration) int64 {
+		n := int64(math.Round(d.Seconds() * float64(fps)))
+		return first + min(max(n, 0), frames-1)
+	}
+	var out []ActionTiming
+	for _, m := range marks {
+		out = append(out, ActionTiming{
+			Kind: m.Kind, Target: m.Target,
+			Before: frameAt(m.Input - beforeInput),
+			Input:  frameAt(m.Input + inputShown),
+			After:  frameAt(m.End + afterAction),
+		})
+	}
+	return out
 }
 
 func BuildTimeline(inputs []BeatInput) (Timeline, error) {
@@ -124,6 +157,7 @@ func BuildTimelineForFPS(inputs []BeatInput, fps int) (Timeline, error) {
 			Chapter:         strings.TrimSpace(in.Beat.Chapter),
 			Say:             strings.TrimSpace(in.Beat.Say),
 			IsSlide:         in.Beat.IsSlide(),
+			Actions:         actionTimings(in.Capture.Actions, frameCursor, frames, fps),
 		}
 		frameCursor += frames
 	}
