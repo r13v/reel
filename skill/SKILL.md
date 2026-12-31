@@ -302,13 +302,15 @@ For the voice names of each provider, read `reel skill references/voices.md`.
 3. **Use `setup` and `skip`**: Keep login, navigation boilerplate, and slow API loads off-camera.
 4. **Verify state with `wait` and `expect`**: After an asynchronous UI update, add `wait` before `expect` or before beat-end `camera`/`callout` measurement so the bounding box and captured frames reflect the updated UI.
 5. **Zoom sparingly**: Use `scale: 1.5–1.8` on small targets (counters, badges, dialog actions); avoid zooming on every consecutive beat.
-6. **Add `chapter` markers** at major transitions (`Intro`, `Before`, `Save view`, etc.) so viewers can jump in QuickTime/VLC.
-7. **Always inspect `out/review/`**:
+6. **Start from the frame that proves the point**: Before you write the beats, decide which frame shows the result and which frame comes directly before it. The viewer must see the state before the action, the action, and the result, in this order. Do not show the result earlier, such as in a filter that is already on in the first beat or in narration that gives the outcome before the click.
+7. **Add `chapter` markers** at major transitions (`Intro`, `Before`, `Save view`, etc.) so viewers can jump in QuickTime/VLC.
+8. **Always inspect `out/review/`**:
    - Check `out/review/report.md`: loudness near `-16 LUFS`, zero static segments `> 4s`, small beat drift.
    - Visually inspect `out/review/sheet.png` and `out/review/beats/` to confirm cursor, click ring, typing, key HUD, callouts, and framing look right.
+   - Look at the sheet without the narration text. If the images alone do not show what caused each result, add a `highlight` or a `callout`, or split the beat.
    - Inspect the strips in `out/review/actions/`, such as `beat_02_01_click.png`. Each strip shows one input or navigation action of `do` (not `wait`, `expect`, `js`, or the actions in `skip`): before the input, at the input, and 0.3s after the action or at the end of the beat, whichever is first. The last number counts the strips of the beat. Look for an input on the wrong element, an error that shows for a short time, and a result that is visible before its action. The "Actions" table of `report.md` gives the time and the target of each strip.
 
-8. **When a step fails, read `<out>/fail/report.md`**: `reel preview` and `reel record` write `screenshot.png` and `report.md` to `<out>/fail/` (`out/fail/` by default). The report gives the error, the page URL, and the recent console errors, uncaught exceptions, and failed HTTP responses. Each run deletes the old report first.
+9. **When a step fails, read `<out>/fail/report.md`**: `reel preview` and `reel record` write `screenshot.png` and `report.md` to `<out>/fail/` (`out/fail/` by default). The report gives the error, the page URL, and the recent console errors, uncaught exceptions, and failed HTTP responses. Each run deletes the old report first.
 
 ## Working With the User
 
