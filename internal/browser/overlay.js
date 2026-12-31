@@ -88,8 +88,7 @@
     svg.appendChild(g);
   }
   cur.dataset.shape = 'arrow';
-  const shapeAt = (e) => {
-    const el = e.composedPath()[0];
+  const shapeOver = (el) => {
     if (!(el instanceof Element)) return 'arrow';
     // After url() images, the last item of the value is a keyword.
     const keyword = getComputedStyle(el).cursor.split(',').pop().trim();
@@ -125,11 +124,23 @@
   };
   // Without this, a raise would play the ring of the last click again.
   ring.addEventListener('animationend', () => ring.classList.remove('go'));
-  window.addEventListener('toggle', (e) => { if (e.newState === 'open') raise(); }, true);
-  // A toggle event does not leave a shadow tree, so each input raises the layer too.
-  window.addEventListener('click', () => setTimeout(raise), true);
 
   let curX = null, curY = null;
+  // The element under a still cursor changes when a dialog opens or closes.
+  const settle = () => {
+    raise();
+    if (curX === null) return;
+    let el = null;
+    for (let tree = document; tree; tree = el && el.shadowRoot) {
+      const hit = tree.elementFromPoint(curX, curY);
+      if (!hit || hit === el) break;
+      el = hit;
+    }
+    cur.dataset.shape = shapeOver(el);
+  };
+  window.addEventListener('toggle', settle, true);
+  // A toggle event does not leave a shadow tree, so the inputs that can open a dialog settle too.
+  for (const type of ['click', 'keydown']) window.addEventListener(type, () => setTimeout(settle), true);
   const place = (x, y) => {
     curX = x; curY = y;
     cur.style.transform = touch ? 'translate(' + x + 'px,' + y + 'px)' : 'translate(' + (x - 5) + 'px,' + (y - 3) + 'px)';
@@ -214,7 +225,7 @@
     window.addEventListener('mousemove', (e) => {
       raise();
       place(e.clientX, e.clientY);
-      cur.dataset.shape = shapeAt(e);
+      cur.dataset.shape = shapeOver(e.composedPath()[0]);
     }, true);
     window.addEventListener('mousedown', (e) => {
       pulse(e.clientX, e.clientY);

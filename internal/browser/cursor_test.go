@@ -13,6 +13,7 @@ func TestCursorShapeFollowsTheElement(t *testing.T) {
 <style>body > * { display: block; width: 200px; height: 40px; margin: 10px; } #custom { cursor: url(/x.png), pointer; }
 .arrow, .hand, .text { display: none !important; }</style>
 <a href="#x">Link</a><input><p>Plain</p><div id="custom"></div><div id="host"></div>
+<div><dialog id="dlg"><form method="dialog"><input id="view"></form></dialog></div>
 <script>host.attachShadow({mode: 'open'}).innerHTML = '<button style="cursor:pointer">In</button>';
 window.rings = 0; __demoOverlay.addEventListener('animationstart', () => { rings++; });
 addEventListener('mousedown', () => { window.squash = __demoOverlay.querySelector('#__cur svg').getAnimations().length; });</script>`})
@@ -47,6 +48,14 @@ addEventListener('mousedown', () => { window.squash = __demoOverlay.querySelecto
 		if shown != tc.want {
 			t.Errorf("cursor over %s = %q, want %q", formatLocator(tc.loc), shown, tc.want)
 		}
+	}
+	if err := runActions(ctx, sess, scene.Action{JS: "dlg.showModal()"},
+		scene.Action{Hover: &scene.PointerAction{Locator: scene.Locator{CSS: "#view"}}}, scene.Action{Key: "Enter"},
+		scene.Action{Wait: &scene.WaitAction{JS: "!dlg.open"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval(`__demoOverlay.getElementById('__cur').dataset.shape`); got != "arrow" {
+		t.Errorf("cursor after its dialog closed = %q, want an arrow", got)
 	}
 	if err := runActions(ctx, sess, click("In"), scene.Action{Move: &scene.MoveAction{X: f64(900), Y: f64(500)}}); err != nil {
 		t.Fatal(err)

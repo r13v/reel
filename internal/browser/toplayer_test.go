@@ -21,6 +21,7 @@ const topLayerPage = `<!doctype html>
 <script>
 const open_ = a.attachShadow({mode: 'open'}), closed_ = b.attachShadow({mode: 'closed'});
 for (const r of [open_, closed_]) r.innerHTML = '<style>dialog, ::backdrop { background: #fff }</style><dialog>In shadow</dialog>';
+addEventListener('keydown', (e) => { if (e.key === 'k') open_.querySelector('dialog').showModal(); });
 </script>`
 
 func assertCursorPainted(ctx context.Context, t *testing.T, sess *Session, when string) {
@@ -42,20 +43,25 @@ func assertCursorPainted(ctx context.Context, t *testing.T, sess *Session, when 
 
 func TestCursorShowsAboveTheTopLayer(t *testing.T) {
 	ctx, sess, base := openPagesSession(t, map[string]string{"/": topLayerPage})
-	for _, tc := range []struct{ button, open string }{
-		{"Dialog", "dlg.matches(':modal')"},
-		{"Shadow", "open_.querySelector('dialog').matches(':modal')"},
-		{"Closed", "closed_.querySelector('dialog').matches(':modal')"},
-		{"Popover", "pop.matches(':popover-open')"},
+	for _, tc := range []struct {
+		name string
+		act  scene.Action
+		open string
+	}{
+		{"Dialog", click("Dialog"), "dlg.matches(':modal')"},
+		{"Shadow", click("Shadow"), "open_.querySelector('dialog').matches(':modal')"},
+		{"Closed", click("Closed"), "closed_.querySelector('dialog').matches(':modal')"},
+		{"Popover", click("Popover"), "pop.matches(':popover-open')"},
+		{"Shadow by key", scene.Action{Key: "k"}, "open_.querySelector('dialog').matches(':modal')"},
 	} {
-		t.Run(tc.button, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			if err := sess.Navigate(ctx, base); err != nil {
 				t.Fatal(err)
 			}
-			if err := runActions(ctx, sess, click(tc.button), scene.Action{Wait: &scene.WaitAction{JS: tc.open}}); err != nil {
+			if err := runActions(ctx, sess, scene.Action{Move: &scene.MoveAction{X: f64(300), Y: f64(700)}}, tc.act, scene.Action{Wait: &scene.WaitAction{JS: tc.open}}); err != nil {
 				t.Fatal(err)
 			}
-			assertCursorPainted(ctx, t, sess, "after the click")
+			assertCursorPainted(ctx, t, sess, "with the dialog open")
 		})
 	}
 }
