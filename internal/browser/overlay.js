@@ -2,14 +2,14 @@
   if (window.__demoCursor) return;
   window.__demoCursor = true;
 
+  const pageCSS = document.createElement('style');
+  pageCSS.textContent = '[data-demo-hide] { display: none !important; } html { scrollbar-width: none; }';
   const css = document.createElement('style');
   css.textContent = `
-    [data-demo-hide] { display: none !important; }
-    #__overlay {
+    #__layer {
       position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0;
       background: none; overflow: visible; pointer-events: none;
     }
-    #__overlay::backdrop { display: none !important; }
     #__cur {
       position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none;
       width: 28px; height: 28px; transform: translate(-100px,-100px);
@@ -17,7 +17,7 @@
     }
     #__cur svg { display: block; overflow: visible; transform-origin: 5px 3px; }
     #__cur g { display: none; }
-    #__cur[data-shape="arrow"] .__cur-arrow, #__cur[data-shape="hand"] .__cur-hand, #__cur[data-shape="text"] .__cur-text { display: inline; }
+    #__cur[data-shape="arrow"] .arrow, #__cur[data-shape="hand"] .hand, #__cur[data-shape="text"] .text { display: inline; }
     #__cur.touch {
       width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; filter: none;
       background: rgba(23,23,23,.28); box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 2px 8px rgba(0,0,0,.3);
@@ -55,7 +55,6 @@
     #__hud[data-pos$="right"] { right: 44px; }
     #__hud[data-pos="bottom"], #__hud[data-pos="top"] { left: 50%; --hud-x: -50%; }
     #__hud.show { opacity: 1; transform: translate(var(--hud-x), 0); }
-    html { scrollbar-width: none; }
   `;
 
   const touch = !!window.__demoTouch;
@@ -80,7 +79,7 @@
   };
   for (const [name, paths] of Object.entries(shapes)) {
     const g = document.createElementNS(NS, 'g');
-    g.setAttribute('class', '__cur-' + name);
+    g.setAttribute('class', name);
     for (const attrs of paths) {
       const p = document.createElementNS(NS, 'path');
       for (const [k, v] of Object.entries({ 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...attrs })) p.setAttribute(k, v);
@@ -105,12 +104,20 @@
   hud.id = '__hud';
   hud.dataset.pos = window.__demoHudPosition;
 
-  // A modal dialog and a popover paint above every z-index, in the order
-  // they opened. The layer is a popover too, and raise() opens it again to put it on top.
+  // The overlay is in a closed shadow tree, so the CSS, the scripts, and the locators of the page
+  // do not find it. The inline style keeps page CSS from hiding the host.
+  const host = document.createElement('div');
+  host.id = '__overlay';
+  host.style.cssText = 'all: initial !important; display: contents !important';
+  const root = host.attachShadow({ mode: 'closed' });
+  window.__demoOverlay = root;
+  // A modal dialog and a popover paint above every z-index, in the order they opened. The layer is
+  // a popover too, and raise() opens it again to put it on top.
   const layer = document.createElement('div');
-  layer.id = '__overlay';
+  layer.id = '__layer';
   layer.popover = 'manual';
   layer.append(cur, ring, hud);
+  root.append(css, layer);
   const raise = () => {
     if (!layer.isConnected) return;
     if (layer.matches(':popover-open')) layer.hidePopover();
@@ -118,14 +125,9 @@
   };
   // Without this, a raise would play the ring of the last click again.
   ring.addEventListener('animationend', () => ring.classList.remove('go'));
-  window.addEventListener('toggle', (e) => { if (e.target !== layer && e.newState === 'open') raise(); }, true);
-  // A toggle event does not leave a shadow tree, so the pointer finds a dialog that opened there.
-  let under = null;
-  const raiseOver = (e) => {
-    const top = e.composedPath().find((n) => n instanceof Element && n.matches(':modal, :popover-open')) || null;
-    if (top && top !== under) raise();
-    under = top;
-  };
+  window.addEventListener('toggle', (e) => { if (e.newState === 'open') raise(); }, true);
+  // A toggle event does not leave a shadow tree, so each input raises the layer too.
+  window.addEventListener('click', () => setTimeout(raise), true);
 
   let curX = null, curY = null;
   const place = (x, y) => {
@@ -140,6 +142,7 @@
 
   let hudTimer = null;
   window.__demoShowKey = (label) => {
+    raise();
     hud.textContent = label;
     hud.classList.add('show');
     if (hudTimer) clearTimeout(hudTimer);
@@ -158,12 +161,12 @@
 
   const mount = () => {
     if (!document.documentElement) return;
-    if (!css.isConnected) {
+    if (!pageCSS.isConnected) {
       applyTheme(window.__demoTheme);
-      document.documentElement.appendChild(css);
+      document.documentElement.appendChild(pageCSS);
     }
-    if (!layer.isConnected) {
-      document.documentElement.appendChild(layer);
+    if (!host.isConnected) {
+      document.documentElement.appendChild(host);
       raise();
     }
   };
@@ -198,7 +201,7 @@
     const at = (e) => e.touches[0] || e.changedTouches[0];
     window.addEventListener('touchstart', (e) => {
       const t = at(e);
-      raiseOver(e);
+      raise();
       place(t.clientX, t.clientY);
       cur.classList.add('down');
       pulse(t.clientX, t.clientY);
@@ -209,7 +212,7 @@
     window.addEventListener('touchcancel', up, true);
   } else {
     window.addEventListener('mousemove', (e) => {
-      raiseOver(e);
+      raise();
       place(e.clientX, e.clientY);
       cur.dataset.shape = shapeAt(e);
     }, true);

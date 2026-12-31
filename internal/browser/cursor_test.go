@@ -14,7 +14,8 @@ func TestCursorShapeFollowsTheElement(t *testing.T) {
 .arrow, .hand, .text { display: none !important; }</style>
 <a href="#x">Link</a><input><p>Plain</p><div id="custom"></div><div id="host"></div>
 <script>host.attachShadow({mode: 'open'}).innerHTML = '<button style="cursor:pointer">In</button>';
-addEventListener('mousedown', () => { window.squash = document.querySelector('#__cur svg').getAnimations().length; });</script>`})
+window.rings = 0; __demoOverlay.addEventListener('animationstart', () => { rings++; });
+addEventListener('mousedown', () => { window.squash = __demoOverlay.querySelector('#__cur svg').getAnimations().length; });</script>`})
 	if err := sess.Navigate(ctx, base); err != nil {
 		t.Fatal(err)
 	}
@@ -42,13 +43,16 @@ addEventListener('mousedown', () => { window.squash = document.querySelector('#_
 		if err := runActions(ctx, sess, scene.Action{Hover: &scene.PointerAction{Locator: tc.loc}}); err != nil {
 			t.Fatal(err)
 		}
-		shown := eval(`[...document.querySelectorAll('#__cur g')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.getAttribute('class').replace('__cur-', '')).join()`)
+		shown := eval(`[...__demoOverlay.querySelectorAll('#__cur g')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.getAttribute('class')).join()`)
 		if shown != tc.want {
 			t.Errorf("cursor over %s = %q, want %q", formatLocator(tc.loc), shown, tc.want)
 		}
 	}
-	if err := runActions(ctx, sess, click("In")); err != nil {
+	if err := runActions(ctx, sess, click("In"), scene.Action{Move: &scene.MoveAction{X: f64(900), Y: f64(500)}}); err != nil {
 		t.Fatal(err)
+	}
+	if got := eval(`String(window.rings)`); got != "1" {
+		t.Errorf("the click ring played %s times, want once also when the cursor moves on", got)
 	}
 	if got := eval(`String(window.squash)`); got != "1" {
 		t.Errorf("cursor animations at mousedown = %s, want 1", got)

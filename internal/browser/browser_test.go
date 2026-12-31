@@ -271,7 +271,7 @@ func verifyKeyHUD(ctx context.Context, t *testing.T, sess *Session) {
 	callCtx, cancel := sess.bindContext(ctx)
 	defer cancel()
 	const watch = `(() => {
-		const h = document.getElementById("__hud");
+		const h = __demoOverlay.getElementById("__hud");
 		h.style.transition = "none";
 		window.hudShown = [];
 		new MutationObserver(() => {

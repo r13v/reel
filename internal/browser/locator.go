@@ -587,7 +587,7 @@ const up = (el) => el.assignedSlot || el.parentElement || el.parentNode?.host ||
 const isOverlay = (el) => {
 	let cur = el;
 	while (cur && cur.nodeType === 1) {
-		if (cur.id === '__cur' || cur.id === '__ring' || cur.id === '__hud') return true;
+		if (cur.id === '__overlay') return true;
 		cur = cur.parentElement;
 	}
 	return false;
