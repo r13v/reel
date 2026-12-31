@@ -309,7 +309,7 @@ func (r *screencastRecorder) recordBeat(ctx context.Context, i int, beat scene.B
 	r.mu.Lock()
 	elapsed := time.Since(r.beatStartWall) - r.beatSkipped
 	r.mu.Unlock()
-	if rem := targetDur - elapsed; rem > 0 {
+	if rem := max(targetDur-elapsed, beat.OverlayHold()); rem > 0 {
 		if err := sleepCtx(ctx, rem); err != nil {
 			return err
 		}

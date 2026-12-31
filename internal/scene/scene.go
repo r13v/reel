@@ -133,6 +133,27 @@ func (b Beat) IsSlide() bool {
 	return b.Card != nil || b.Diff != nil
 }
 
+const (
+	ZoomRamp        = 400 * time.Millisecond
+	minOverlayHold  = 600 * time.Millisecond
+	readWordsPerSec = 3.5
+)
+
+func (b Beat) OverlayHold() time.Duration {
+	if b.Callout == nil && b.Camera == nil {
+		return 0
+	}
+	hold := minOverlayHold
+	if b.Camera != nil && b.Camera.Zoom != nil {
+		hold += 2 * ZoomRamp
+	}
+	if b.Callout != nil {
+		words := len(strings.Fields(b.Callout.Text))
+		hold = max(hold, time.Duration(float64(words)/readWordsPerSec*float64(time.Second)))
+	}
+	return hold
+}
+
 type Action struct {
 	Goto     string         `yaml:"goto,omitempty"`
 	Back     *bool          `yaml:"back,omitempty"`
