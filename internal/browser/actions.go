@@ -28,6 +28,7 @@ type ActionHooks struct {
 
 func (s *Session) RunAction(ctx context.Context, a scene.Action, hooks ActionHooks) error {
 	s.prevActionStart, s.actionStart = s.actionStart, time.Now()
+	s.inputAt = time.Time{}
 	return s.checkDialog(s.runAction(ctx, a, hooks))
 }
 
@@ -231,6 +232,7 @@ func (s *Session) PressKey(ctx context.Context, spec string, hud bool) error {
 		UnmodifiedText:        kd.Text,
 		Commands:              editingCommands(kd),
 	}
+	s.markInput()
 	if _, err := call(callCtx, input.DispatchKeyEvent, down); err != nil {
 		return fmt.Errorf("keyDown %q: %w", spec, err)
 	}
@@ -290,6 +292,7 @@ func (s *Session) runSelect(ctx context.Context, sel scene.SelectAction) error {
 	defer cancel()
 
 	retByVal := true
+	s.markInput()
 	res, err := call(callCtx, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 		ObjectID: el.ObjectID,
 		FunctionDeclaration: `function(wantValue, wantLabel) {
@@ -337,6 +340,7 @@ func (s *Session) runScroll(ctx context.Context, sc scene.ScrollAction) error {
 			return err
 		}
 		defer s.Release(el)
+		s.markInput()
 		res, err := callWithin(callCtx, longCDPTimeout, cdpruntime.CallFunctionOn, cdpruntime.CallFunctionOnParams{
 			ObjectID:            el.ObjectID,
 			FunctionDeclaration: smoothScrollJS,
@@ -426,6 +430,7 @@ func (s *Session) runUpload(ctx context.Context, up scene.UploadAction) error {
 
 	callCtx, cancel := s.bindContext(ctx)
 	defer cancel()
+	s.markInput()
 	if _, err := call(callCtx, dom.SetFileInputFiles, dom.SetFileInputFilesParams{
 		ObjectID: el.ObjectID,
 		Files:    absFiles,

@@ -67,20 +67,23 @@ type Report struct {
 	Silences     []Interval      `json:"silences"`
 	Freezes      []Interval      `json:"freezes"`
 	Beats        []BeatAlignment `json:"beats"`
+	Actions      []ActionReport  `json:"actions,omitempty"`
 	ContactSheet string          `json:"contact_sheet"`
 	Warnings     []string        `json:"warnings,omitempty"`
 }
 
 func Clean(reviewDir string) error {
-	beatsDir := filepath.Join(reviewDir, "beats")
-	entries, err := os.ReadDir(beatsDir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("list old review frames: %w", err)
-	}
+	frameDirs := []string{filepath.Join(reviewDir, "beats"), filepath.Join(reviewDir, "actions")}
 	var stale []string
-	for _, e := range entries {
-		if ok, _ := filepath.Match("beat_*.png", e.Name()); ok {
-			stale = append(stale, filepath.Join(beatsDir, e.Name()))
+	for _, dir := range frameDirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("list old review frames: %w", err)
+		}
+		for _, e := range entries {
+			if ok, _ := filepath.Match("beat_*.png", e.Name()); ok {
+				stale = append(stale, filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 	for _, name := range []string{"report.md", "report.json", "sheet.png"} {
@@ -91,8 +94,9 @@ func Clean(reviewDir string) error {
 			return fmt.Errorf("remove old review: %w", err)
 		}
 	}
-	_ = os.Remove(beatsDir)
-	_ = os.Remove(reviewDir)
+	for _, dir := range append(frameDirs, reviewDir) {
+		_ = os.Remove(dir)
+	}
 	return nil
 }
 
@@ -162,6 +166,11 @@ func Generate(ctx context.Context, videoPath string, tl render.Timeline, warning
 		if err := buildContactSheet(ctx, thumbPaths, sheetPath); err != nil {
 			return nil, fmt.Errorf("build contact sheet: %w", err)
 		}
+	}
+
+	rep.Actions, err = buildActionStrips(ctx, videoPath, tl, reviewDir)
+	if err != nil {
+		return nil, err
 	}
 
 	rep.Warnings = warnings
@@ -630,6 +639,8 @@ func formatMarkdown(r *Report) string {
 		fmt.Fprintf(&b, "| %d | %s | %.2fs–%.2fs (%.2fs) | %.2fs | %+.0fms | `%s`, `%s` |\n",
 			bt.Index, ch, bt.StartSec, bt.EndSec, bt.DurationSec, bt.AudioDurationSec, bt.DriftMS, bt.StartFrame, bt.MidFrame)
 	}
+	b.WriteString("\n")
+	formatActions(&b, r.Actions)
 	return b.String()
 }
 

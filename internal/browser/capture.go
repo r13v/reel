@@ -291,6 +291,9 @@ func (r *screencastRecorder) recordBeat(ctx context.Context, i int, beat scene.B
 		if err := r.sess.RunAction(ctx, act, hooks); err != nil {
 			return fmt.Errorf("beat[%d].do[%d]: %w", i, j, err)
 		}
+		if kind, target := describeAction(act); kind != "" {
+			r.markAction(i, kind, target)
+		}
 	}
 
 	r.mu.Lock()

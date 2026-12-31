@@ -65,6 +65,7 @@ type Session struct {
 	slideState      slideRenderState
 	actionStart     time.Time
 	prevActionStart time.Time
+	inputAt         time.Time
 	closed          bool
 }
 
