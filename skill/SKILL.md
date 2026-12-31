@@ -266,6 +266,7 @@ Each action item must set **exactly one** operation:
 - The `camera` and `callout` targets of one beat must fit on one screen. `reel` scrolls to show all of them, and the beat fails when it cannot. Put distant targets in separate beats. Each target must show at least a third of what fits on the screen or in its scroll container.
 - `callout` (browser beats only):
   - `{text: "...", target: <Locator>, position: top|bottom|left|right|top-left|top-right|bottom-left|bottom-right}`
+- `camera` and `callout` appear after the last action of the beat. They stay until a viewer can read the callout (3.5 words per second, at least 0.6s) and the zoom can move in and out (1.4s). When the narration and `duration` end sooner, `reel` makes the beat longer and the next beat starts later, so keep the callout text short.
 - `card` (standalone full-frame slide; cannot combine with `do`/`camera`/`callout`/`diff`):
   - `{kind: title|section|end, title: "...", subtitle: "..."}`
 - `diff` (standalone git diff slide; cannot combine with `do`/`camera`/`callout`/`card`):

@@ -256,8 +256,7 @@ func renderSlideBeat(ctx context.Context, in BeatInput, frames int64, vp scene.V
 }
 
 func renderBrowserBeat(ctx context.Context, in BeatInput, frames int64, vp scene.Viewport, rv scene.ResolvedVideo, workDir, outPath string) error {
-	durSec := float64(frames) / float64(rv.FPS)
-	overlayStartSec := beatOverlayStartSec(in, durSec)
+	overlayStartSec := in.Capture.ActionsDoneAt.Seconds()
 	hasZoom := in.Beat.Camera != nil && in.Beat.Camera.Zoom != nil && in.Capture.ZoomRect != nil
 
 	if !hasZoom && rv.ChunkFrames > 0 {
@@ -409,13 +408,6 @@ func concatCopyFrames(ctx context.Context, files []string, frames int64, fps int
 	return err
 }
 
-func beatOverlayStartSec(in BeatInput, durSec float64) float64 {
-	if len(in.Beat.Do) > 0 && in.Capture.ActionsDoneAt > 0 {
-		return min(in.Capture.ActionsDoneAt.Seconds(), max(0.0, durSec-0.2))
-	}
-	return 0.0
-}
-
 func buildBeatFilterGraph(in BeatInput, frames int64, overlayStartSec float64, vp scene.Viewport, rv scene.ResolvedVideo, camOverlayIdx, calloutOverlayIdx int) string {
 	var filters []string
 	w, h := rv.OutputSize(vp)
@@ -467,7 +459,7 @@ func zoomFilter(inLabel, outLabel string, frames int64, overlayStartSec, scale f
 		startFrame = min(int(math.Round(overlayStartSec*float64(fps))), max(0, totalFrames-2))
 	}
 	activeFrames := max(totalFrames-startFrame, 2)
-	ramp := min(max(1, int(math.Round(0.4*float64(fps)))), max(1, activeFrames/3))
+	ramp := min(max(1, int(math.Round(scene.ZoomRamp.Seconds()*float64(fps)))), max(1, activeFrames/3))
 	cx, cy := target.Center()
 	cx = cx * float64(w) / float64(vp.Width)
 	cy = cy * float64(h) / float64(vp.Height)
