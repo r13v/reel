@@ -5,6 +5,11 @@
   const css = document.createElement('style');
   css.textContent = `
     [data-demo-hide] { display: none !important; }
+    #__overlay {
+      position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0;
+      background: none; overflow: visible; pointer-events: none;
+    }
+    #__overlay::backdrop { display: none !important; }
     #__cur {
       position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none;
       width: 28px; height: 28px; transform: translate(-100px,-100px);
@@ -100,6 +105,28 @@
   hud.id = '__hud';
   hud.dataset.pos = window.__demoHudPosition;
 
+  // A modal dialog and a popover paint above every z-index, in the order
+  // they opened. The layer is a popover too, and raise() opens it again to put it on top.
+  const layer = document.createElement('div');
+  layer.id = '__overlay';
+  layer.popover = 'manual';
+  layer.append(cur, ring, hud);
+  const raise = () => {
+    if (!layer.isConnected) return;
+    if (layer.matches(':popover-open')) layer.hidePopover();
+    layer.showPopover();
+  };
+  // Without this, a raise would play the ring of the last click again.
+  ring.addEventListener('animationend', () => ring.classList.remove('go'));
+  window.addEventListener('toggle', (e) => { if (e.target !== layer && e.newState === 'open') raise(); }, true);
+  // A toggle event does not leave a shadow tree, so the pointer finds a dialog that opened there.
+  let under = null;
+  const raiseOver = (e) => {
+    const top = e.composedPath().find((n) => n instanceof Element && n.matches(':modal, :popover-open')) || null;
+    if (top && top !== under) raise();
+    under = top;
+  };
+
   let curX = null, curY = null;
   const place = (x, y) => {
     curX = x; curY = y;
@@ -135,9 +162,10 @@
       applyTheme(window.__demoTheme);
       document.documentElement.appendChild(css);
     }
-    if (!cur.isConnected) document.documentElement.appendChild(cur);
-    if (!ring.isConnected) document.documentElement.appendChild(ring);
-    if (!hud.isConnected) document.documentElement.appendChild(hud);
+    if (!layer.isConnected) {
+      document.documentElement.appendChild(layer);
+      raise();
+    }
   };
 
   const applyHide = () => {
@@ -170,6 +198,7 @@
     const at = (e) => e.touches[0] || e.changedTouches[0];
     window.addEventListener('touchstart', (e) => {
       const t = at(e);
+      raiseOver(e);
       place(t.clientX, t.clientY);
       cur.classList.add('down');
       pulse(t.clientX, t.clientY);
@@ -180,6 +209,7 @@
     window.addEventListener('touchcancel', up, true);
   } else {
     window.addEventListener('mousemove', (e) => {
+      raiseOver(e);
       place(e.clientX, e.clientY);
       cur.dataset.shape = shapeAt(e);
     }, true);
